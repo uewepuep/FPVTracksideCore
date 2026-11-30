@@ -52,7 +52,8 @@ namespace RaceLib
             Gate,
             Flag,
             Dive,
-            Up
+            Up,
+            Wall    // a plain panel, always decorative
         }
 
         public ElementTypes ElementType { get; set; }
@@ -61,6 +62,7 @@ namespace RaceLib
         public bool SplitEnd { get; set; }
 
         public float Tilt { get; set; }
+        public float Roll { get; set; }
 
         public float Rotation { get; set; }
         public bool Visible { get; set; }
@@ -72,6 +74,17 @@ namespace RaceLib
         public float Z { get { return Position.Z; } set { Position.Z = value; } }
 
         public float Scale { get; set; }
+
+        // Per axis: width, height, depth. Null (older tracks) means use Scale for that axis.
+        public float? ScaleX { get; set; }
+        public float? ScaleY { get; set; }
+        public float? ScaleZ { get; set; }
+
+        public Vector3 GetScale()
+        {
+            return new Vector3(ScaleX ?? Scale, ScaleY ?? Scale, ScaleZ ?? Scale);
+        }
+
         public TrackElement()
         {
             Scale = 1.0f;
@@ -83,9 +96,10 @@ namespace RaceLib
         {
             Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.Up, MathHelper.ToRadians(Rotation));
 
+            Vector3 scale = GetScale();
             foreach (Vector3 v in GetLocalFlightPath())
             {
-                yield return Position + Vector3.Transform(v, rotation);
+                yield return Position + Vector3.Transform(v * scale, rotation);
             }
         }
 
@@ -126,10 +140,14 @@ namespace RaceLib
                 Position = Position,
                 SplitEnd = SplitEnd,
                 Tilt = Tilt,
+                Roll = Roll,
                 Rotation = Rotation,
                 Visible = Visible,
                 Decorative = Decorative,
                 Scale = Scale,
+                ScaleX = ScaleX,
+                ScaleY = ScaleY,
+                ScaleZ = ScaleZ,
             };
         }
     }

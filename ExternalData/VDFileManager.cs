@@ -120,6 +120,10 @@ namespace ExternalData
 
             foreach (TrackElement trackElement in trackElements)
             {
+                // VelociDrone has no wall prefab
+                if (trackElement.ElementType == TrackElement.ElementTypes.Wall)
+                    continue;
+
                 VDGate vdgate = new VDGate();
                 vdgate.start = vdgate.finish = first;
                 first = false;

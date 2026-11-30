@@ -50,7 +50,13 @@ namespace DB.JSON
         public float Z { get; set; }
 
         public float Tilt { get; set; }
+        public float Roll { get; set; }
         public float Scale { get; set; }
+
+        // Per axis (width, height, depth); null on older tracks, which then use Scale
+        public float? ScaleX { get; set; }
+        public float? ScaleY { get; set; }
+        public float? ScaleZ { get; set; }
 
         public float Rotation { get; set; }
         public bool Visible { get; set; }
