@@ -68,6 +68,24 @@ namespace RaceLib
         public bool Visible { get; set; }
         public bool Decorative { get; set; }
 
+        // Legs: poles down to the ground or a set length (the website's ElementLegs). "None", "Ground" or "Length"; null is
+        // the type's default (dives and ups stand on legs to the ground, everything else has none). LegLength is metres,
+        // for "Length". LegsStraightDown drops them plumb instead of leaning with the element.
+        public string Legs { get; set; }
+        public float LegLength { get; set; }
+        public bool LegsStraightDown { get; set; }
+
+        public static string DefaultLegs(ElementTypes type)
+        {
+            return type == ElementTypes.Dive || type == ElementTypes.Up ? "Ground" : "None";
+        }
+
+        // Only written when they're not the default: a new field on every element would change every track's
+        // leaderboard hash on the website
+        public bool ShouldSerializeLegs() { return Legs != null && Legs != DefaultLegs(ElementType); }
+        public bool ShouldSerializeLegLength() { return Legs == "Length"; }
+        public bool ShouldSerializeLegsStraightDown() { return LegsStraightDown; }
+
         // So we don't have to reference vector3 in db.
         public float X { get { return Position.X; } set { Position.X = value; } }
         public float Y { get { return Position.Y; } set { Position.Y = value; } }
@@ -88,6 +106,7 @@ namespace RaceLib
         public TrackElement()
         {
             Scale = 1.0f;
+            LegLength = 1.0f;
             Visible = true;
             ElementType = ElementTypes.Gate;
         }
