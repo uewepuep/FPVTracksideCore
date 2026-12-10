@@ -151,18 +151,13 @@ namespace RaceLib
                 return;
             }
 
-            SpeedRecord speedRecord;
-            if (!speedRecords.TryGetValue(pilot, out speedRecord))
-            {
-                speedRecord = new SpeedRecord() { Split = split, Speed = 0.0f };
-            }
+            speedRecords.TryGetValue(pilot, out SpeedRecord speedRecord);
 
             OnSpeedCalculated?.Invoke(split, newSpeed);
 
             if (newSpeed > speedRecord.Speed)
             {
-                speedRecord.Speed = newSpeed;
-                speedRecords[pilot] = speedRecord;
+                speedRecords[pilot] = new SpeedRecord { Split = split, Speed = newSpeed };
 
                 OnNewPersonalBest?.Invoke(split, newSpeed);
 

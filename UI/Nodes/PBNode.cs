@@ -135,10 +135,9 @@ namespace UI.Nodes
 
         private void SetPersonalBest(Split split, float speed, bool isBest)
         {
+            Split = split;
             if (speed != Speed)
             {
-                Split = split;
-
                 if (speed > Speed)
                 {
                     flashy.Flash();
