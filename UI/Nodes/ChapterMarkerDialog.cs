@@ -325,6 +325,11 @@ namespace UI.Nodes
             {
                 if (hours >= 0 && minutes >= 0 && minutes < 60 && seconds >= 0 && seconds < 60)
                 {
+                    // The editor stores and formats total seconds as an int.
+                    long totalSeconds = (long)hours * 3600 + minutes * 60 + seconds;
+                    if (totalSeconds > int.MaxValue)
+                        return false;
+
                     result = new TimeSpan(hours, minutes, seconds);
                     return true;
                 }
