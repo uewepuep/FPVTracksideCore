@@ -307,7 +307,7 @@ namespace UI.Nodes
             {
                 mm.AddItem("Add Lap Now", () =>
                 {
-                    EventManager.RaceManager.AddManualLap(Pilot, DateTime.Now);
+                    EventManager.RaceManager.AddProvisionalLap(Pilot, DateTime.Now);
                 });
 #if DEBUG
                 mm.AddItem("Add Sector Now", () =>

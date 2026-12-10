@@ -1568,6 +1568,31 @@ namespace RaceLib
             EventManager.RaceManager.RecalcuateLaps(pilot, race);
         }
 
+        // A lap the operator adds while watching the race (the Add Lap shortcuts, Alt + click, Add Lap Now).
+        // While the race is running, a Primary timing system that implements ITimingSystemWithProvisionalLaps
+        // may take it over; otherwise it's a standard manual lap.
+        // The lap editor, marshalling and replay use AddManualLap, so their laps are never taken over.
+        public void AddProvisionalLap(Pilot pilot, DateTime time)
+        {
+            Race currentRace = CurrentRace;
+            if (currentRace != null && currentRace.Running)
+            {
+                Channel channel = currentRace.GetChannel(pilot);
+                ITimingSystem[] primeSystems = TimingSystemManager.PrimeSystems;
+
+                if (channel != null && primeSystems != null)
+                {
+                    foreach (ITimingSystemWithProvisionalLaps timingSystem in primeSystems.OfType<ITimingSystemWithProvisionalLaps>())
+                    {
+                        if (timingSystem.AddProvisionalLap(channel.Frequency, time))
+                            return;
+                    }
+                }
+            }
+
+            AddManualLap(pilot, time);
+        }
+
         public void AddManualLap(Pilot pilot, DateTime time)
         {
             Race currentRace = CurrentRace;

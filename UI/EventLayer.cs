@@ -1486,15 +1486,23 @@ namespace UI
                                 if (pc != null)
                                 {
                                     DateTime time = DateTime.Now;
+                                    bool onReplay = TabbedMultiNode.IsOnReplay;
 
-                                    if (TabbedMultiNode.IsOnReplay)
+                                    if (onReplay)
                                     {
                                         time = TabbedMultiNode.ReplayNode.CurrentTime;
                                     }
 
                                     if (race.Type.HasLaps())
                                     {
-                                        EventManager.RaceManager.AddManualLap(pc.Pilot, time);
+                                        if (onReplay)
+                                        {
+                                            EventManager.RaceManager.AddManualLap(pc.Pilot, time);
+                                        }
+                                        else
+                                        {
+                                            EventManager.RaceManager.AddProvisionalLap(pc.Pilot, time);
+                                        }
                                     }
                                     else
                                     {

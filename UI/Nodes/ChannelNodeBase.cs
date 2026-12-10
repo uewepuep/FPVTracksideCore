@@ -797,7 +797,14 @@ namespace UI.Nodes
 
                 if (EventManager.RaceManager.RaceType.HasLaps())
                 {
-                    EventManager.RaceManager.AddManualLap(Pilot, time);
+                    if (playbackTime.HasValue)
+                    {
+                        EventManager.RaceManager.AddManualLap(Pilot, time);
+                    }
+                    else
+                    {
+                        EventManager.RaceManager.AddProvisionalLap(Pilot, time);
+                    }
                 }
                 else
                 {

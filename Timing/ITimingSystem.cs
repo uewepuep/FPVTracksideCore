@@ -265,6 +265,22 @@ namespace Timing
     }
 
     /// <summary>
+    /// Implemented by Primary timing systems that want first chance at the laps an operator adds
+    /// during a race (the Add Lap shortcuts, Alt + click on a channel, Add Lap Now), for example
+    /// to drop one that lands on the same gate pass as one of their own detections.
+    /// RaceManager.AddProvisionalLap offers the lap while a race is running; the lap editor,
+    /// marshalling and replay never do.
+    /// </summary>
+    public interface ITimingSystemWithProvisionalLaps : ITimingSystem
+    {
+        /// <summary>
+        /// Frequency is the pilot's channel frequency in mhz, as in DetectionEventDelegate.
+        /// Return true if the timing system dealt with the lap; on false it is added as a standard manual lap.
+        /// </summary>
+        bool AddProvisionalLap(int frequency, DateTime time);
+    }
+
+    /// <summary>
     /// Implemented by timing systems that want to know event-level metadata (e.g. the event's
     /// display name), separate from the per-race StartMetaData sent on every race start -
     /// set once, whenever the event is loaded or changed.
