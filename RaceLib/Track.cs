@@ -17,6 +17,13 @@ namespace RaceLib
 
         public int GridSize { get; set; }
 
+        // From the website's track editor. The app keeps them so they go back up with the track unchanged.
+        public string Description { get; set; }
+        public int? TargetLaps { get; set; }       // how many laps in a row the website's leaderboard times
+        public string GateSize { get; set; }       // the size the website's editor adds gates at ("multigp", "multigp-champ", "aufpv")
+        public float? TimeOfDay { get; set; }      // hours, 6 (sunrise) to 18 (sunset): where the website puts the sun
+        public TrackLaunch Launch { get; set; }    // where pilots start, and elements flown once on the way to gate 1
+
         public Track() 
         {
             TrackElements = new TrackElement[0];
@@ -30,7 +37,12 @@ namespace RaceLib
                 Name = Name,
                 Length = Length,
                 TrackElements = TrackElements.Select(x => (TrackElement)x.Clone()).ToArray(),
-                GridSize = GridSize
+                GridSize = GridSize,
+                Description = Description,
+                TargetLaps = TargetLaps,
+                GateSize = GateSize,
+                TimeOfDay = TimeOfDay,
+                Launch = (TrackLaunch)Launch?.Clone()
             };
         }
 
@@ -42,6 +54,34 @@ namespace RaceLib
 
             return ID.Equals(other.ID);
         }
+    }
+
+    // The website's launch run: the pad pilots take off from (X and Z, on the ground) and elements flown once on the
+    // way to gate 1. Not part of the lap.
+    public class TrackLaunch : ICloneable
+    {
+        public TrackPad Pad { get; set; }
+        public TrackElement[] Elements { get; set; }
+
+        public TrackLaunch()
+        {
+            Elements = new TrackElement[0];
+        }
+
+        public object Clone()
+        {
+            return new TrackLaunch()
+            {
+                Pad = Pad == null ? null : new TrackPad() { X = Pad.X, Z = Pad.Z },
+                Elements = (Elements ?? new TrackElement[0]).Select(x => (TrackElement)x.Clone()).ToArray()
+            };
+        }
+    }
+
+    public class TrackPad
+    {
+        public float X { get; set; }
+        public float Z { get; set; }
     }
 
     public class TrackElement: ICloneable
@@ -167,6 +207,9 @@ namespace RaceLib
                 ScaleX = ScaleX,
                 ScaleY = ScaleY,
                 ScaleZ = ScaleZ,
+                Legs = Legs,
+                LegLength = LegLength,
+                LegsStraightDown = LegsStraightDown,
             };
         }
     }
