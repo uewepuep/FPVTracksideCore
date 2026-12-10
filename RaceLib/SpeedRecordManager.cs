@@ -299,18 +299,21 @@ namespace RaceLib
 
         public float GetAverageSpeed(Race race, Pilot p)
         {
-            IEnumerable<Split> splits = race.GetSplits(p);
-            IEnumerable<float> distances = GetDistances(splits);
-            if (distances.Any())
+            if (!DistanceManager.HasDistance)
+                return 0;
+
+            double totalDistance = 0;
+            double totalSeconds = 0;
+            foreach (Split split in race.GetSplits(p))
             {
-                float total = distances.Sum();
-                TimeSpan time = splits.Select(r => r.Time).Max();
-
-
-                float metersPerSecond = (float)(total / time.TotalSeconds);
-                return metersPerSecond;
+                if (DistanceManager.GetDistance(split, out float distance) && distance > 0)
+                {
+                    totalDistance += distance;
+                    totalSeconds += split.Time.TotalSeconds;
+                }
             }
-            return 0;
+
+            return totalSeconds > 0 ? (float)(totalDistance / totalSeconds) : 0;
         }
 
         internal float GetDistance(Race race, Pilot p)
