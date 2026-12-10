@@ -7,6 +7,7 @@ using Microsoft.Xna.Framework;
 using RaceLib;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Tools;
 using UI.Nodes;
@@ -668,21 +669,7 @@ namespace UI.Nodes
             // YouTube URL input textbox (same styling as Event Settings Name field)
             youtubeUrlInput = new TextEditWithHintNode("", Theme.Current.Editor.Text.XNA, "(e.g., https://www.youtube.com/watch?v=XFODx1hxC5o)");
             youtubeUrlInput.Alignment = RectangleAlignment.BottomLeft; // Same alignment as Event Settings Name field
-            youtubeUrlInput.TextChanged += (newUrl) => 
-            {
-                // Clean the URL by removing any &t= timestamp parameters
-                string cleanedUrl = CleanYouTubeUrl(newUrl);
-                
-                // If the URL was changed during cleaning, update the input field
-                if (cleanedUrl != newUrl)
-                {
-                    youtubeUrlInput.Text = cleanedUrl;
-                    // Note: Don't return here - we still want to update displays with the cleaned URL
-                }
-                
-                // Always update displays when URL changes (using the cleaned URL if it was cleaned)
-                UpdateAllYouTubeUrlDisplays();
-            };
+            youtubeUrlInput.TextChanged += _ => UpdateAllYouTubeUrlDisplays();
             urlInputContainer.AddChild(youtubeUrlInput);
 
             // Race record customization section (6-11%) - increased height for better checkbox spacing
@@ -1478,39 +1465,23 @@ namespace UI.Nodes
             return (int)offsetTime.TotalSeconds;
         }
 
-        private string CleanYouTubeUrl(string url)
-        {
-            if (string.IsNullOrWhiteSpace(url))
-                return url;
-
-            // Remove &t= or ?t= parameter and its value (handles both t=123 and t=123s formats)
-            // This regex matches &t= or ?t= followed by digits and optionally 's'
-            var cleanedUrl = System.Text.RegularExpressions.Regex.Replace(url, @"[&?]t=\d+s?", "");
-            
-            // Clean up any double && or ?& combinations that might result
-            cleanedUrl = cleanedUrl.Replace("&&", "&").Replace("?&", "?");
-            
-            // If the URL ends with & or ?, remove it
-            cleanedUrl = cleanedUrl.TrimEnd('&', '?');
-            
-            return cleanedUrl;
-        }
-
         private string GenerateYouTubeUrl(int offsetSeconds)
         {
-            // Get the base URL from the textbox (it should already be cleaned)
-            string baseUrl = youtubeUrlInput?.Text?.Trim();
-            
-            // If no URL is configured, return empty string instead of showing ?t=
-            if (string.IsNullOrEmpty(baseUrl))
-            {
+            string url = youtubeUrlInput?.Text?.Trim();
+            if (string.IsNullOrEmpty(url))
                 return "";
-            }
-            
-            // If URL already has parameters, use & otherwise use ?
-            string separator = baseUrl.Contains("?") ? "&" : "?";
-            
-            return $"{baseUrl}{separator}t={offsetSeconds}";
+
+            int fragmentIndex = url.IndexOf('#');
+            string fragment = fragmentIndex < 0 ? "" : url.Substring(fragmentIndex);
+            string urlWithoutFragment = fragmentIndex < 0 ? url : url.Substring(0, fragmentIndex);
+            int queryIndex = urlWithoutFragment.IndexOf('?');
+            string path = queryIndex < 0 ? urlWithoutFragment : urlWithoutFragment.Substring(0, queryIndex);
+            string query = queryIndex < 0 ? "" : urlWithoutFragment.Substring(queryIndex + 1);
+
+            IEnumerable<string> parameters = query.Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Where(parameter => parameter != "t" && !parameter.StartsWith("t=", StringComparison.Ordinal))
+                .Append("t=" + offsetSeconds.ToString(CultureInfo.InvariantCulture));
+            return path + "?" + string.Join("&", parameters) + fragment;
         }
 
         private void OpenYouTubeUrl(Race race)
