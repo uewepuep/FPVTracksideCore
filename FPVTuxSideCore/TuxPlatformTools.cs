@@ -287,7 +287,9 @@ namespace FPVTuxsideCore
 
         public override void OpenFileManager(string directory)
         {
-            Process.Start("xdg-open", directory);
+            var startInfo = new ProcessStartInfo("xdg-open");
+            startInfo.ArgumentList.Add(directory);
+            Process.Start(startInfo);
         }
     }
 }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Diagnostics;
 using System.Collections.Generic;
 using Composition;
 using Composition.Nodes;
@@ -421,7 +422,9 @@ namespace FPVMacsideCore
 
                 public override void OpenFileManager(string directory)
         {
-            System.Diagnostics.Process.Start("open", directory);
+            var startInfo = new ProcessStartInfo("open");
+            startInfo.ArgumentList.Add(directory);
+            Process.Start(startInfo);
         }
 
         private bool IsMainThread()
