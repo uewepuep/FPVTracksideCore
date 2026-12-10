@@ -119,10 +119,7 @@ namespace WindowsMediaPlatform.DirectShow
             }
             foreach (DsDevice audioDevice in audioDevices)
             {
-                if (audioDevice == null)
-                {
-                    audioDevice.Dispose();
-                }
+                audioDevice?.Dispose();
             }
            
             return devicePath;
