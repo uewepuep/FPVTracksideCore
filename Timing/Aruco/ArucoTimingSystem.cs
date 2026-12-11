@@ -10,7 +10,7 @@ using Tools;
 
 namespace Timing.Aruco
 {
-    public class ArucoTimingSystem : ITimingSystem, IRemoteMarshalUpdatable
+    public class ArucoTimingSystem : ITimingSystemWithProvisionalLaps, IRemoteMarshalUpdatable
     {
         private static bool nativeProbed;
         private static bool nativeAvailable;
@@ -151,6 +151,33 @@ namespace Timing.Aruco
         /// </summary>
         public delegate void CrossingHandlerDelegate(int frequency, DateTime time, Action emit);
         public CrossingHandlerDelegate CrossingHandler { get; set; }
+
+        /// <summary>
+        /// Takes the laps an operator adds during a race (see ITimingSystemWithProvisionalLaps).
+        /// Returns true when it dealt with the lap. Set by the UI alongside CrossingHandler. Null
+        /// leaves every lap to the standard manual lap.
+        /// </summary>
+        public delegate bool ProvisionalLapHandlerDelegate(int frequency, DateTime time);
+        public ProvisionalLapHandlerDelegate ProvisionalLapHandler { get; set; }
+
+        public bool AddProvisionalLap(int frequency, DateTime time)
+        {
+            // RaceManager only offers laps to Primaries; checked again as CrossingHandler is.
+            ProvisionalLapHandlerDelegate handler = IsPrimary ? ProvisionalLapHandler : null;
+            if (handler == null)
+                return false;
+
+            try
+            {
+                return handler(frequency, time);
+            }
+            catch (Exception ex)
+            {
+                // A handler fault must not cost the pilot a lap: fall back to the manual lap.
+                Logger.TimingLog?.LogException(this, ex);
+                return false;
+            }
+        }
 
         public IEnumerable<StatusItem> Status
         {
