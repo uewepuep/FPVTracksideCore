@@ -1,2 +1,13 @@
 <Project>
+  <!-- Project references supply all FFmpeg assets for RID-less builds. Drop the
+       other platforms' libraries once the Mac publish has collected those assets. -->
+  <Target Name="FilterMacFfmpegPublishLibraries"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-'))">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('ffmpeg-libs/windows/'))
+                     Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('ffmpeg-libs/linux/'))" />
+    </ItemGroup>
+  </Target>
 </Project>
