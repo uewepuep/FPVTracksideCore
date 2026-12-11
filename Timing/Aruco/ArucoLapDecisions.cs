@@ -92,6 +92,13 @@ namespace Timing.Aruco
     /// A first crossing is always kept: after the start there is only the event's ignore window.
     /// A crossing that is kept replaces every provisional lap within W of it, before or after.
     ///
+    /// Then the event's Min Lap Time: a crossing that would make a lap shorter than it is
+    /// dropped too. The lap is measured as RaceLib will measure it, from the latest valid lap
+    /// left before the crossing once the laps it replaces are gone - provisional laps included.
+    /// RaceManager leaves ArUco laps out of Lapalyser (they are TimingSystemType.Video while W
+    /// is on), so this is the Min Lap Time check for them, done before the lap is recorded
+    /// rather than disqualified after it has been announced. A first crossing is not checked.
+    ///
     /// A provisional lap is ignored when a crossing or another provisional lap is less than W
     /// before it.
     /// </summary>
@@ -103,9 +110,10 @@ namespace Timing.Aruco
         /// <param name="raceStartIgnore">The event's ignore window after the start.</param>
         /// <param name="validationTime">W.</param>
         /// <param name="correctFlickerLaps">The Primary's Correct Flicker Laps setting.</param>
+        /// <param name="minLapTime">The event's Min Lap Time; zero or less turns that check off.</param>
         public static ArucoCrossingDecision DecideCrossing(DateTime time, IEnumerable<ArucoLapEntry> validLaps,
             DateTime pilotStart, TimeSpan raceStartIgnore,
-            TimeSpan validationTime, bool correctFlickerLaps)
+            TimeSpan validationTime, bool correctFlickerLaps, TimeSpan minLapTime)
         {
             // RaceManager invalidates a crossing before the start or inside the ignore window
             // itself; that stays exactly as it was.
@@ -149,6 +157,25 @@ namespace Timing.Aruco
             ArucoLapEntry[] provisional = laps
                 .Where(l => l.Kind == ArucoLapKind.Provisional && (l.Time - time).Duration() < validationTime)
                 .ToArray();
+
+            if (minLapTime > TimeSpan.Zero)
+            {
+                ArucoLapEntry lapStart = laps
+                    .Where(l => l.Time < time && l != replace && !provisional.Contains(l))
+                    .OrderByDescending(l => l.Time)
+                    .FirstOrDefault();
+
+                if (lapStart != null && time - lapStart.Time < minLapTime)
+                {
+                    // Nothing is replaced: the laps stay as they were.
+                    return new ArucoCrossingDecision
+                    {
+                        Action = ArucoCrossingAction.Drop,
+                        DropReason = "the previous lap, under the Min Lap Time",
+                        Reference = lapStart.Time,
+                    };
+                }
+            }
 
             return new ArucoCrossingDecision
             {

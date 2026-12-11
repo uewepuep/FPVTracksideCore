@@ -17,8 +17,8 @@ namespace UI.Video
     /// lengths. ArUco knows: a gate pass ends when the marker leaves view, so a marker that
     /// drops out on the way through reports an early crossing and then the real one. So while
     /// Validation Time is on, ArUco laps skip that check (they are TimingSystemType.Video, which
-    /// RaceManager leaves out) and are decided here instead, against the Primary's Validation
-    /// Time rather than the event's Min Lap Time.
+    /// RaceManager leaves out) and are decided here instead: two crossings closer than the
+    /// Primary's Validation Time, then the event's Min Lap Time, before the lap is recorded.
     ///
     /// The rules themselves are in <see cref="ArucoLapDecisions"/>, which knows nothing of
     /// RaceLib and is tested on its own (Timing.Tests). This class maps the race to it and
@@ -170,7 +170,8 @@ namespace UI.Video
                     race.GetHandicappedStart(pilot),
                     eventManager.Event.RaceStartIgnoreDetections,
                     ValidationTime,
-                    Primary?.ArucoSettings?.CorrectFlickerLaps ?? false);
+                    Primary?.ArucoSettings?.CorrectFlickerLaps ?? false,
+                    eventManager.Event.MinLapTime);
 
                 switch (decision.Action)
                 {

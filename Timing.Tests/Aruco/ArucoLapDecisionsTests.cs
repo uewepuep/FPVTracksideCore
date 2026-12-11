@@ -18,10 +18,10 @@ namespace Timing.Tests.Aruco
         private static ArucoLapEntry Provisional(double s) => new ArucoLapEntry(T(s), ArucoLapKind.Provisional);
 
         private static ArucoCrossingDecision Decide(double s, IEnumerable<ArucoLapEntry> laps,
-            bool correct = false, TimeSpan? validationTime = null, TimeSpan? ignore = null)
+            bool correct = false, TimeSpan? validationTime = null, TimeSpan? ignore = null, double minLap = 0)
         {
             return ArucoLapDecisions.DecideCrossing(T(s), laps, Start, ignore ?? TimeSpan.Zero,
-                validationTime ?? W, correct);
+                validationTime ?? W, correct, TimeSpan.FromSeconds(minLap));
         }
 
         // --- pass-through ---------------------------------------------------------------------
@@ -192,6 +192,85 @@ namespace Timing.Tests.Aruco
         {
             var d = Decide(0.5, new ArucoLapEntry[0], ignore: TimeSpan.FromSeconds(0.5));
             Assert.Equal(ArucoCrossingAction.Accept, d.Action);
+        }
+
+        // --- the event's Min Lap Time -------------------------------------------------------------
+
+        [Fact]
+        public void LongerThanWShorterThanMinLap_IsDropped()
+        {
+            // W 5 s, Min Lap Time 10 s: 7 s after the previous lap.
+            var d = Decide(17, new[] { Crossing(10) }, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Drop, d.Action);
+            Assert.Equal("the previous lap, under the Min Lap Time", d.DropReason);
+            Assert.Equal(T(10), d.Reference);
+        }
+
+        [Fact]
+        public void LapOfExactlyMinLap_IsAccepted()
+        {
+            var d = Decide(20, new[] { Crossing(10) }, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Accept, d.Action);
+        }
+
+        [Fact]
+        public void WithinW_IsDecidedByWNotMinLap()
+        {
+            ArucoLapEntry previous = Crossing(10);
+            var d = Decide(12, new[] { Crossing(-5), previous }, correct: true, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Accept, d.Action);
+            Assert.Same(previous, d.Replace);
+        }
+
+        [Fact]
+        public void FlickerCorrection_MeasuresFromTheLapBeforeTheReplacedOne()
+        {
+            // Replacing 10 leaves the lap from 4 to 12: 8 s, under the Min Lap Time. Nothing changes.
+            var d = Decide(12, new[] { Crossing(4), Crossing(10) }, correct: true, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Drop, d.Action);
+            Assert.Equal(T(4), d.Reference);
+            Assert.Null(d.Replace);
+        }
+
+        [Fact]
+        public void MinLap_MeasuresFromAProvisionalLapThatStays()
+        {
+            // The provisional lap at 20 is more than W away, so it stays and the lap is 7 s.
+            var d = Decide(27, new[] { Crossing(5), Provisional(20) }, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Drop, d.Action);
+            Assert.Equal(T(20), d.Reference);
+        }
+
+        [Fact]
+        public void MinLap_SkipsAProvisionalLapTheCrossingReplaces()
+        {
+            // The provisional lap at 30 is replaced, so the lap is measured from 10: 22 s.
+            ArucoLapEntry m = Provisional(30);
+            var d = Decide(32, new[] { Crossing(10), m }, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Accept, d.Action);
+            Assert.Equal(new[] { m }, d.DisqualifyProvisional);
+        }
+
+        [Fact]
+        public void MinLap_MeasuresFromAStandardManualLap()
+        {
+            var d = Decide(17, new[] { Crossing(1), Manual(10) }, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Drop, d.Action);
+            Assert.Equal(T(10), d.Reference);
+        }
+
+        [Fact]
+        public void FirstCrossing_IsNotCheckedAgainstMinLap()
+        {
+            var d = Decide(3, new ArucoLapEntry[0], minLap: 10);
+            Assert.Equal(ArucoCrossingAction.Accept, d.Action);
+        }
+
+        [Fact]
+        public void NoValidationTime_LeavesMinLapToLapalyser()
+        {
+            var d = Decide(17, new[] { Crossing(10) }, validationTime: TimeSpan.Zero, minLap: 10);
+            Assert.Equal(ArucoCrossingAction.PassThrough, d.Action);
         }
 
         // --- provisional laps being entered -------------------------------------------------------

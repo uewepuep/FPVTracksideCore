@@ -126,8 +126,9 @@ namespace Timing.Aruco
         }
 
         // Video while Validation Time is on: RaceManager leaves these laps out of Lapalyser,
-        // since ArucoLapRules has already decided the short ones before they are recorded.
-        // Validation Time 0 hands ArUco laps to Lapalyser exactly as before (Other).
+        // since ArucoLapRules has already decided the short ones (Validation Time and the
+        // event's Min Lap Time) before they are recorded. Validation Time 0 hands ArUco laps to
+        // Lapalyser exactly as before (Other).
         public TimingSystemType Type => settings != null && settings.ValidationSeconds > 0 ? TimingSystemType.Video : TimingSystemType.Other;
         public bool Connected => true;
         public int MaxPilots => 32;
