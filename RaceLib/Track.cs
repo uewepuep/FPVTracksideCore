@@ -21,7 +21,7 @@ namespace RaceLib
         public string Description { get; set; }
         public int? TargetLaps { get; set; }       // how many laps in a row the website's leaderboard times
         public string GateSize { get; set; }       // the size the website's editor adds gates at ("multigp", "multigp-champ", "aufpv")
-        public float? TimeOfDay { get; set; }      // hours, 6 (sunrise) to 18 (sunset): where the website puts the sun
+        public float? TimeOfDay { get; set; }      // hours, 6 (sunrise) to 22 (night, sunset at 18): where the website puts the sun
         public TrackLaunch Launch { get; set; }    // where pilots start, and elements flown once on the way to gate 1
 
         public Track() 
