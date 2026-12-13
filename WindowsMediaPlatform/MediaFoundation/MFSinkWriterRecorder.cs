@@ -23,6 +23,9 @@ namespace WindowsMediaPlatform.MediaFoundation
     //   WriteSampleFromBuffer(double, IntPtr, int) — DS path: wraps raw bytes as IMFSample then commits
     public class MFSinkWriterRecorder
     {
+        // CODECAPI_AVEncMPVGOPSize, from codecapi.h.
+        private static readonly Guid AVEncMPVGOPSize = new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1");
+
         private IMFSinkWriter writer;
         private int sink_stream;
         private MediaFoundationTransform encoder;
@@ -94,8 +97,7 @@ namespace WindowsMediaPlatform.MediaFoundation
                     hr = writer.AddStream(h264Type, out sink_stream);
                     MFError.ThrowExceptionForHR(hr);
 
-                    hr = writer.SetInputMediaType(sink_stream, inputType, null);
-                    MFError.ThrowExceptionForHR(hr);
+                    SetEncoderInputType(inputType, frameRate);
 
                     MFHelper.LogSinkWriterTransforms(this, writer, sink_stream);
 
@@ -173,8 +175,7 @@ namespace WindowsMediaPlatform.MediaFoundation
                     hr = writer.AddStream(h264Type, out sink_stream);
                     MFError.ThrowExceptionForHR(hr);
 
-                    hr = writer.SetInputMediaType(sink_stream, rgb32Type, null);
-                    MFError.ThrowExceptionForHR(hr);
+                    SetEncoderInputType(rgb32Type, frameRate);
 
                     MFHelper.LogSinkWriterTransforms(this, writer, sink_stream);
 
@@ -581,6 +582,36 @@ namespace WindowsMediaPlatform.MediaFoundation
             finally
             {
                 MFHelper.SafeRelease(attributes);
+            }
+        }
+
+        /// <summary>
+        /// Sets the raw input type of the stream the sink writer encodes, along with the encoder settings,
+        /// or without them when the encoder rejects them.
+        /// </summary>
+        private void SetEncoderInputType(IMFMediaType inputType, int frameRate)
+        {
+            IMFAttributes encodingParameters;
+            HResult hr = MFExtern.MFCreateAttributes(out encodingParameters, 1);
+            MFError.ThrowExceptionForHR(hr);
+
+            try
+            {
+                hr = encodingParameters.SetUINT32(AVEncMPVGOPSize, H264Encoder.GetKeyframeSpacing(frameRate));
+                MFError.ThrowExceptionForHR(hr);
+
+                hr = writer.SetInputMediaType(sink_stream, inputType, encodingParameters);
+                if (MFHelper.Failed(hr))
+                {
+                    // An encoder may reject a setting: record with its defaults rather than not at all.
+                    Logger.VideoLog.Log(this, "Encoder rejected its settings (" + hr + "), using its defaults");
+                    hr = writer.SetInputMediaType(sink_stream, inputType, null);
+                }
+                MFError.ThrowExceptionForHR(hr);
+            }
+            finally
+            {
+                MFHelper.SafeRelease(encodingParameters);
             }
         }
 

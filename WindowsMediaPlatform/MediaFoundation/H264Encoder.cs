@@ -180,6 +180,15 @@ namespace WindowsMediaPlatform.MediaFoundation
             return (int)(ratio * thisPixelCount);
         }
 
+        /// <summary>
+        /// Frames between keyframes: a tenth of a second, like the ffmpeg recorders. A replay seek
+        /// decodes forward from the previous keyframe, so this bounds the cost of a seek.
+        /// </summary>
+        public static int GetKeyframeSpacing(int frameRate)
+        {
+            return Math.Max(1, frameRate / 10);
+        }
+
         public override HResult Flush()
         {
             if (resizer != null)
