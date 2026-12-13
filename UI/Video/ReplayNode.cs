@@ -533,14 +533,11 @@ namespace UI.Video
         /// </summary>
         public static TimeSpan? GetJump(KeyboardShortcuts keyMapper, KeyboardInputEvent inputEvent)
         {
-            if (!inputEvent.Shift && !inputEvent.Alt)
-                return null;
+            if (keyMapper.ReplayPlus5Seconds.Match(inputEvent))
+                return TimeSpan.FromSeconds(5);
 
-            if (inputEvent.Key == Keys.Right)
-                return TimeSpan.FromSeconds(0.5);
-
-            if (inputEvent.Key == Keys.Left)
-                return TimeSpan.FromSeconds(-0.5);
+            if (keyMapper.ReplayMinus5Seconds.Match(inputEvent))
+                return TimeSpan.FromSeconds(-5);
 
             return null;
         }

@@ -331,8 +331,8 @@ namespace Composition.Input
             ReplayNextFrame = new ShortcutKey(Keys.Right);
             ReplayPrevFrame = new ShortcutKey(Keys.Left);
 
-            ReplayPlus5Seconds = new ShortcutKey(Keys.Right, false, true); // Shift+Right
-            ReplayMinus5Seconds = new ShortcutKey(Keys.Left, false, true); // Shift+Left
+            ReplayPlus5Seconds = new ShortcutKey(Keys.Right, false, true); // Alt+Right
+            ReplayMinus5Seconds = new ShortcutKey(Keys.Left, false, true); // Alt+Left
 
             ReplayMouseWheelScrub = false;
 
