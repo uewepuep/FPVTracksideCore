@@ -90,6 +90,7 @@ namespace FfmpegMediaPlatform
         protected override ProcessStartInfo GetProcessStartInfo()
         {
             string name = VideoConfig.ffmpegId;
+            string frameRate = VideoConfig.VideoMode.FrameRate.ToString(CultureInfo.InvariantCulture);
             string ffmpegArgs;
 
             // Build video filter string for flip/mirror.
@@ -109,7 +110,7 @@ namespace FfmpegMediaPlatform
 
                 // Use hardware-accelerated H.264 encoding for recording - let camera use its natural framerate
                 ffmpegArgs = $"-f avfoundation " +
-                                $"-framerate {VideoConfig.VideoMode.FrameRate} " +
+                                $"-framerate {frameRate} " +
                                 $"-pixel_format uyvy422 " +
                                 $"-video_size {VideoConfig.VideoMode.Width}x{VideoConfig.VideoMode.Height} " +
                                 $"-i \"{name}\" " +
@@ -131,7 +132,7 @@ namespace FfmpegMediaPlatform
                 // Live mode: Use dual stream approach like recording mode but only output RGBA pipe
                 // PERFORMANCE: Enhanced low-delay flags for 4K video to reduce 1-second startup delay
                 ffmpegArgs = $"-f avfoundation " +
-                                $"-framerate {VideoConfig.VideoMode.FrameRate} " +
+                                $"-framerate {frameRate} " +
                                 $"-pixel_format uyvy422 " +
                                 $"-video_size {VideoConfig.VideoMode.Width}x{VideoConfig.VideoMode.Height} " +
                                 $"-i \"{name}\" " +
