@@ -232,22 +232,23 @@ namespace FPVMacsideCore
             }
         }
 
+        private static string[] GetOpenFileExtensions(string fileExtension)
+        {
+            string[] parts = fileExtension?.Split('|');
+            if (parts == null || parts.Length < 2)
+                return ["txt"];
+
+            string[] extensions = parts[1].Split(';', StringSplitOptions.TrimEntries)
+                .Where(pattern => pattern.StartsWith("*.", StringComparison.Ordinal) && pattern.Length > 2)
+                .Select(pattern => pattern.Substring(2))
+                .ToArray();
+
+            return extensions.Length > 0 ? extensions : ["txt"];
+        }
+
         private string ShowOpenDialogOnMainThread(string title, string fileExtension)
         {
-            // Parse the filter string (e.g., "CSV|*.csv" or "XLSX|*.xlsx")
-            string extension = ".txt";
-            if (!string.IsNullOrEmpty(fileExtension))
-            {
-                var parts = fileExtension.Split('|');
-                if (parts.Length > 1)
-                {
-                    var filterPart = parts[1];
-                    if (filterPart.StartsWith("*."))
-                    {
-                        extension = filterPart.Substring(1);
-                    }
-                }
-            }
+            string[] extensions = GetOpenFileExtensions(fileExtension);
 
             // Create NSOpenPanel
             var openPanel = objc_msgSend(objc_getClass("NSOpenPanel"), sel_registerName("openPanel"));
@@ -261,7 +262,7 @@ namespace FPVMacsideCore
             }
 
             // Set allowed file types
-            var allowedTypes = CreateNSArray(new string[] { extension.TrimStart('.') });
+            var allowedTypes = CreateNSArray(extensions);
             objc_msgSend(openPanel, sel_registerName("setAllowedFileTypes:"), allowedTypes);
             objc_msgSend(allowedTypes, sel_registerName("release"));
 
