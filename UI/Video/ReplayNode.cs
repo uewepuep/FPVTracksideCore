@@ -509,22 +509,11 @@ namespace UI.Video
 
                 if (primary != null)
                 {
-                    // Modifier + Left/Right: Always seek ±0.5 second (whether paused or playing)
-                    bool seekForward = (inputEvent.Key == Keys.Right) &&
-                                      (inputEvent.Shift || inputEvent.Alt);
-
-                    bool seekBackward = (inputEvent.Key == Keys.Left) &&
-                                       (inputEvent.Shift || inputEvent.Alt);
-
-                    if (seekForward)
+                    TimeSpan? jump = GetJump(keyMapper, inputEvent);
+                    if (jump.HasValue)
                     {
-                        Tools.Logger.VideoLog.LogCall(this, $"SEEK_DEBUG_KEY: Modifier+Right - seeking forward 0.5 second");
-                        Seek(primary.CurrentTime + TimeSpan.FromSeconds(0.5));
-                    }
-                    else if (seekBackward)
-                    {
-                        Tools.Logger.VideoLog.LogCall(this, $"SEEK_DEBUG_KEY: Modifier+Left - seeking backward 0.5 second");
-                        Seek(primary.CurrentTime + TimeSpan.FromSeconds(-0.5));
+                        Tools.Logger.VideoLog.LogCall(this, $"SEEK_DEBUG_KEY: jump {jump.Value.TotalSeconds}s");
+                        Seek(primary.CurrentTime + jump.Value);
                     }
                 }
 
@@ -537,6 +526,20 @@ namespace UI.Video
                 }
             }
             return base.OnKeyboardInput(inputEvent);
+        }
+
+        /// <summary>
+        /// The time jump a key press asks for, whether paused or playing; null when it is not a jump.
+        /// </summary>
+        public static TimeSpan? GetJump(KeyboardShortcuts keyMapper, KeyboardInputEvent inputEvent)
+        {
+            if (keyMapper.ReplayPlus5Seconds.Match(inputEvent))
+                return TimeSpan.FromSeconds(5);
+
+            if (keyMapper.ReplayMinus5Seconds.Match(inputEvent))
+                return TimeSpan.FromSeconds(-5);
+
+            return null;
         }
 
         public void Update(GameTime gameTime)
