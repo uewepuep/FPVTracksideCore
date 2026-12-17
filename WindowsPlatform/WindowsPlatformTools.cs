@@ -197,7 +197,9 @@ namespace WindowsPlatform
             {
                 directory = file.DirectoryName;
             }
-            System.Diagnostics.Process.Start("explorer.exe", directory);
+            System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+            startInfo.ArgumentList.Add(directory);
+            System.Diagnostics.Process.Start(startInfo);
         }
     }
 

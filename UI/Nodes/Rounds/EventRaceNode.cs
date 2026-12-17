@@ -258,8 +258,8 @@ namespace UI.Nodes.Rounds
                             int localTop = topi;
                             int localBottom = bottomi;
 
-                            top.AddItem("Copy Top " + (topi > 1 ? topi + " pilots" : "pilot"), () => { CopyTop(localTop); });
-                            bottom.AddItem("Copy Bottom " + (bottomi > 1 ? bottomi + " pilots" : "pilot"), () => { CopyBottom(localBottom); });
+                            top.AddItem(topi > 1 ? Translator.Format("Menu.CopyTopNPilots", "Copy Top {0} pilots", topi) : Translator.Get("Menu.CopyTopPilot", "Copy Top pilot"), () => { CopyTop(localTop); });
+                            bottom.AddItem(bottomi > 1 ? Translator.Format("Menu.CopyBottomNPilots", "Copy Bottom {0} pilots", bottomi) : Translator.Get("Menu.CopyBottomPilot", "Copy Bottom pilot"), () => { CopyBottom(localBottom); });
                             bottomi--;
                             topi++;
                         }
@@ -347,6 +347,38 @@ namespace UI.Nodes.Rounds
                         GetLayer<PopupLayer>().Popup(editor);
                         Refresh();
                     });
+
+                    Pilot[] otherPilots = EventManager.Event.Pilots.Except(Race.Pilots).OrderBy(p => p.Name).ToArray();
+                    if (otherPilots.Any())
+                    {
+                        string changeMenuName = "Change Pilot";
+                        if (lapCount > 0)
+                        {
+                            changeMenuName += " (keeps " + lapCount + " laps)";
+                        }
+
+                        mm.AddSubmenu(changeMenuName,
+                        (toAdd) =>
+                        {
+                            Action changePilot = () =>
+                            {
+                                if (EventManager.RaceManager.ChangePilot(Race, pilot, toAdd))
+                                {
+                                    SyncSheetChange();
+                                    Refresh();
+                                }
+                            };
+
+                            if (Race.Ended)
+                            {
+                                GetLayer<PopupLayer>().PopupConfirmation("Race has ended! Are you sure you want to change " + pilot.Name + " to " + toAdd.Name + "?", changePilot);
+                            }
+                            else
+                            {
+                                changePilot();
+                            }
+                        }, otherPilots);
+                    }
 
                     if (Race.Ended)
                     {

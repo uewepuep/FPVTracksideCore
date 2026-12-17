@@ -95,6 +95,15 @@ namespace WindowsMediaPlatform.MediaFoundation
         public override void CleanUp()
         {
             base.CleanUp();
+
+            // If the image processor thread is still set, base.CleanUp() bailed out
+            // because it couldn't be stopped in time. It may still be using reader/
+            // colorProcessor, so releasing them here would race with it and crash.
+            if (imageProcessor != null)
+            {
+                return;
+            }
+
             if (reader != null)
             {
                 MFHelper.SafeRelease(reader);
@@ -321,6 +330,8 @@ namespace WindowsMediaPlatform.MediaFoundation
                         {
                             hr = buffer.Lock(out intPtr, out length, out current);
                             MFError.ThrowExceptionForHR(hr);
+
+                            OnFrameCaptured(intPtr, length);
 
                             // Overlay hook: mutate the RGB32 sample buffer in place.
                             // NOTE: this is the post-color-conversion RGB32 buffer used for display.

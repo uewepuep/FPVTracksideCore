@@ -29,7 +29,7 @@ namespace RaceLib.Game
             Capturing teamcapture = GetCreateTeamCapture(t, d.TimingSystemIndex);
             teamcapture.AddDetection(d);
 
-            if (teamcapture.Detections > gameManager.GameType.DetectionsForCapture)
+            if (teamcapture.Detections >= gameManager.GameType.DetectionsForCapture)
             {
                 Captured tt = new Captured(d.Pilot, d.Channel, t, d.Time, d.TimingSystemIndex);
 

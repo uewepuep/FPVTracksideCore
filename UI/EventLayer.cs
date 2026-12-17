@@ -27,7 +27,7 @@ namespace UI
 
         public ControlButtonsNode ControlButtons { get; private set; }
 
-        protected VideoManager videoManager;
+        protected internal VideoManager videoManager;
 
         protected PilotListNode pilotList;
         public MenuButton MenuButton { get; private set; }
@@ -45,7 +45,7 @@ namespace UI
 
         public TracksideTabbedMultiNode TabbedMultiNode { get; private set; }
 
-        protected SceneManagerNode sceneManagerNode;
+        protected internal SceneManagerNode sceneManagerNode;
 
         private RaceStartNode raceStartNode;
 
@@ -59,12 +59,13 @@ namespace UI
         private float leftContainerWidth = 0.15f;
 
         private bool showPilotList;
+        internal bool PilotListVisible { get { return showPilotList; } }
 
         private ExternalData.RemoteNotifier RemoteNotifier;
         private ExternalData.ExtensionNotifier ExtensionNotifier;
         private WorkQueue workQueueStartStopRace;
 
-        private SystemStatusNode systemStatusNode;
+        internal SystemStatusNode systemStatusNode;
         
         private DateTime videoCheckEnd;
         private bool hasReportedNoVideo;
@@ -110,13 +111,14 @@ namespace UI
             EventManager = eventManager;
             EventManager.SetChannelColors(Theme.Current.ChannelColors.XNA());
 
-            RaceStringFormatter.Instance.Practice = Translator.Get("EventTypes.Practice", "Practice");
-            RaceStringFormatter.Instance.TimeTrial = Translator.Get("EventTypes.TimeTrial", "Time Trial");
-            RaceStringFormatter.Instance.Race = Translator.Get("EventTypes.Race", "Race");
-            RaceStringFormatter.Instance.Freestyle = Translator.Get("EventTypes.Freestyle", "Freestyle");
-            RaceStringFormatter.Instance.Endurance = Translator.Get("EventTypes.Enduro", "Endurance");
-            RaceStringFormatter.Instance.CasualPractice = Translator.Get("EventTypes.CasualPractice", "Casual Practice");
-            RaceStringFormatter.Instance.Game = Translator.Get("EventTypes.Game", "Game");
+            RaceStringFormatter.Instance.EventTypePractice = Translator.Get("EventTypes.Practice", "Practice");
+            RaceStringFormatter.Instance.EventTypeTimeTrial = Translator.Get("EventTypes.TimeTrial", "Time Trial");
+            RaceStringFormatter.Instance.EventTypeRace = Translator.Get("EventTypes.Race", "Race");
+            RaceStringFormatter.Instance.EventTypeFreestyle = Translator.Get("EventTypes.Freestyle", "Freestyle");
+            RaceStringFormatter.Instance.EventTypeEndurance = Translator.Get("EventTypes.Enduro", "Endurance");
+            RaceStringFormatter.Instance.EventTypeCasualPractice = Translator.Get("EventTypes.CasualPractice", "Casual Practice");
+            RaceStringFormatter.Instance.EventTypeGame = Translator.Get("EventTypes.Game", "Game");
+            RaceStringFormatter.Instance.EventTypeTraining = Translator.Get("EventTypes.Training", "Training");
             RaceStringFormatter.Instance.Round = Translator.Get("Label.Round", "Round");
 
             EventManager.RaceManager.RemainingTimesToAnnounce = ApplicationProfileSettings.Instance.RemainingSecondsToAnnounce;
@@ -139,6 +141,7 @@ namespace UI
             SoundManager.SillyNameChance = ApplicationProfileSettings.Instance.SillyNameChance;
             SoundManager.Units = ApplicationProfileSettings.Instance.Units;
             SoundManager.PilotAnnounceTime = TimeSpan.FromSeconds(ApplicationProfileSettings.Instance.PilotProfileHoldLengthSeconds);
+            SoundManager.SpotterMode = ApplicationProfileSettings.Instance.AnnounceSpotters;
 
             KeyMapper = KeyboardShortcuts.Read(Profile);
 
@@ -301,11 +304,17 @@ namespace UI
                 raceControl = this;
             }
 
-            eventWebServer = new EventWebServer(EventManager, SoundManager, raceControl, Theme.Current.ChannelColors, ApplicationProfileSettings.Instance.EventStorageDirectory.FullName);
+            eventWebServer = new EventWebServer(EventManager, SoundManager, raceControl, Theme.Current.ChannelColors, ApplicationProfileSettings.Instance.EventStorageDirectory.FullName, a => PlatformTools.Invoke(a), new EventLayerAppControl(this));
 
             if (ApplicationProfileSettings.Instance.HTTPServer)
             {
                 eventWebServer.Start();
+            }
+
+            if (eventWebServer.RestApi?.Stages != null)
+            {
+                // Offered on empty rounds. Opening it starts the web server if it isn't running.
+                RoundsNode.OpenSeeder = () => { MenuButton.OpenWebServer("seeder/"); };
             }
 
             MenuButton = CreateMenuButton();
@@ -325,7 +334,7 @@ namespace UI
 
             MenuButton.TimingChanged += () =>
             {
-                systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode);
+                systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode, eventWebServer, menu => MenuButton.AddServerMenuItems(menu));
             };
 
             MenuButton.VideoSettingsExited += (bool changed) =>
@@ -361,7 +370,7 @@ namespace UI
             float width = 0.95f;
 
             systemStatusNode = new SystemStatusNode();
-            systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode);
+            systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode, eventWebServer, menu => MenuButton.AddServerMenuItems(menu));
             systemStatusNode.RelativeBounds = new RectangleF((1 - width) / 2, MenuButton.RelativeBounds.Bottom + 0.01f, width, 1);
             rightSideColor.AddChild(systemStatusNode);
 
@@ -489,7 +498,7 @@ namespace UI
             return new MenuButton(Profile, EventManager, videoManager, SoundManager, eventWebServer, TabbedMultiNode, KeyMapper, Theme.Current.Hover.XNA, Theme.Current.RightControls.Text.XNA);
         }
 
-        protected virtual void EventEditor()
+        protected internal virtual void EventEditor()
         {
             EventEditor editor = new EventEditor(EventManager.Event);
             ShowEventEditor(editor);
@@ -590,12 +599,19 @@ namespace UI
             }
         }
 
-        private void ReloadAutoRunnerConfig()
+        internal void ReloadAutoRunnerConfig()
         {
             AutoRunner.LoadConfig(Profile);
         }
 
         private void NextButton_OnClick(MouseInputEvent mie)
+        {
+            NextButton();
+        }
+
+        // Back to the last finished race when none is selected, otherwise the
+        // next race that hasn't been run.
+        internal void NextButton()
         {
             if (EventManager.RaceManager.CurrentRace == null)
             {
@@ -649,12 +665,12 @@ namespace UI
                 TabbedMultiNode.Snap();
             }
         }
-        private void ReloadOBSRemoteControl()
+        internal void ReloadOBSRemoteControl()
         {
             OBSRemoteControlManager?.Dispose();
             OBSRemoteControlManager = new OBSRemoteControlManager(sceneManagerNode, TabbedMultiNode, EventManager);
 
-            systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode);
+            systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode, eventWebServer, menu => MenuButton.AddServerMenuItems(menu));
         }
 
         public void ResumeRace()
@@ -701,7 +717,7 @@ namespace UI
                     ChannelsGridNode.FillChannelNodes();
 
                     sceneManagerNode.SetupCams();
-                    systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode);
+                    systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode, eventWebServer, menu => MenuButton.AddServerMenuItems(menu));
 
                     if (current != null)
                     {
@@ -776,7 +792,7 @@ namespace UI
             }
         }
 
-        protected virtual void BackToEventSelector()
+        protected internal virtual void BackToEventSelector()
         {
             if (LayerStack.Game is UI.BaseGame)
             {
@@ -789,7 +805,7 @@ namespace UI
             ShowPilotList(!showPilotList);
         }
 
-        private void ShowPilotList(bool show)
+        internal void ShowPilotList(bool show)
         {
             if (show)
             {
@@ -1257,6 +1273,81 @@ namespace UI
                     return true;
                 }
 
+                if (KeyMapper.ShowRounds.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowRounds();
+                    return true;
+                }
+
+                if (KeyMapper.ShowLive.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowLive();
+                    return true;
+                }
+
+                if (KeyMapper.ShowReplay.Match(inputEvent))
+                {
+                    if (TabbedMultiNode.ReplayAvailable)
+                    {
+                        TabbedMultiNode.ShowReplay();
+                    }
+                    return true;
+                }
+
+                if (KeyMapper.ShowLapRecords.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowLapRecords();
+                    return true;
+                }
+
+                if (KeyMapper.ShowLapCount.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowLapCount();
+                    return true;
+                }
+
+                if (KeyMapper.ShowPoints.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowPoints();
+                    return true;
+                }
+
+                if (KeyMapper.ShowPhotoBooth.Match(inputEvent))
+                {
+                    if (TabbedMultiNode.PhotoBoothButton.Visible)
+                    {
+                        TabbedMultiNode.ShowPhotoBooth();
+                    }
+                    return true;
+                }
+
+                if (KeyMapper.ShowTrack.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowTrack();
+                    return true;
+                }
+
+                if (KeyMapper.ShowChannelList.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowPilotChannelList();
+                    return true;
+                }
+
+                if (KeyMapper.ShowRSSIAnalyser.Match(inputEvent))
+                {
+                    if (TabbedMultiNode.RSSIAvailable)
+                    {
+                        TabbedMultiNode.ShowAnalyser();
+                    }
+                    return true;
+                }
+
+                if (KeyMapper.ShowPatreons.Match(inputEvent))
+                {
+                    TabbedMultiNode.ShowPatreons();
+                    return true;
+                }
+
                 Race race = EventManager.RaceManager.CurrentRace;
                 if (KeyMapper.AnnounceRace.Match(inputEvent))
                 {
@@ -1395,15 +1486,23 @@ namespace UI
                                 if (pc != null)
                                 {
                                     DateTime time = DateTime.Now;
+                                    bool onReplay = TabbedMultiNode.IsOnReplay;
 
-                                    if (TabbedMultiNode.IsOnReplay)
+                                    if (onReplay)
                                     {
                                         time = TabbedMultiNode.ReplayNode.CurrentTime;
                                     }
 
                                     if (race.Type.HasLaps())
                                     {
-                                        EventManager.RaceManager.AddManualLap(pc.Pilot, time);
+                                        if (onReplay)
+                                        {
+                                            EventManager.RaceManager.AddManualLap(pc.Pilot, time);
+                                        }
+                                        else
+                                        {
+                                            EventManager.RaceManager.AddProvisionalLap(pc.Pilot, time);
+                                        }
                                     }
                                     else
                                     {
@@ -1481,7 +1580,7 @@ namespace UI
             return false;
         }
 
-        private void StartStopNext()
+        internal void StartStopNext()
         {
             if (TabbedMultiNode.IsOnLive)
             {
@@ -1508,7 +1607,7 @@ namespace UI
         }
 
 
-        private void StartRaceWithVideoCheck()
+        internal void StartRaceWithVideoCheck()
         {
             if (sceneManagerNode.Scene == SceneManagerNode.Scenes.PreRace && ApplicationProfileSettings.Instance.AutoRaceStartVideoCheck)
             {
@@ -1521,7 +1620,7 @@ namespace UI
         }
 
 
-        private void VideoCheck()
+        internal void VideoCheck()
         {
             if (sceneManagerNode == null)
                 return;

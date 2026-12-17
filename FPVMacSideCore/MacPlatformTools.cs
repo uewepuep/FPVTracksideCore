@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Diagnostics;
 using System.Collections.Generic;
 using Composition;
 using Composition.Nodes;
@@ -88,6 +89,7 @@ namespace FPVMacsideCore
 
             // Copy directories
             string[] toCopy = new string[] { "themes", "img", "bitmapfonts", "httpfiles", "formats", "scripts", "sounds", "Content" };
+            string[] appAssets = new string[] { "img", "bitmapfonts", "httpfiles", "Content" };
             foreach (string copy in toCopy)
             {
                 try
@@ -103,7 +105,14 @@ namespace FPVMacsideCore
                             newDirectory = WorkingDirectory.CreateSubdirectory(copy);
                         }
 
-                        IOTools.CopyDirectory(oldDirectory, newDirectory, IOTools.Overwrite.IfNewer);
+                        // Themes, scripts, sounds and formats are never overwritten: anything already in the
+                        // user's copy may have been hand-edited, and there's no reliable way to tell an
+                        // intentional edit apart from a newer release's file using timestamps alone. Only
+                        // files missing entirely get seeded from this release.
+                        // App assets (icons, fonts, the web page, game content) aren't for editing, so a
+                        // newer release's copy replaces the old one; otherwise updated icons never arrive.
+                        IOTools.Overwrite overwrite = appAssets.Contains(copy) ? IOTools.Overwrite.IfNewer : IOTools.Overwrite.Never;
+                        IOTools.CopyDirectory(oldDirectory, newDirectory, overwrite);
                     }
                 }
                 catch (Exception e)
@@ -113,7 +122,7 @@ namespace FPVMacsideCore
             }
 
             // Copy individual files (like Translations.xlsx)
-            string[] filesToCopy = new string[] { "Translations.xlsx" };
+            string[] filesToCopy = UI.TranslatorFactory.Filenames;
             foreach (string fileName in filesToCopy)
             {
                 try
@@ -154,13 +163,28 @@ namespace FPVMacsideCore
 
         public void Do()
         {
+            // Take the queue and run it outside the lock: an action may queue
+            // more work (the REST API does), which would otherwise modify the
+            // list mid-loop and crash. New work runs next frame.
+            List<Action> actions;
             lock (todo)
             {
-                foreach (Action action in todo)
+                if (todo.Count == 0)
+                    return;
+                actions = new List<Action>(todo);
+                todo.Clear();
+            }
+
+            foreach (Action action in actions)
+            {
+                try
                 {
                     action();
                 }
-                todo.Clear();
+                catch (Exception e)
+                {
+                    Logger.AllLog.LogException(this, e);
+                }
             }
         }
 
@@ -208,22 +232,23 @@ namespace FPVMacsideCore
             }
         }
 
+        private static string[] GetOpenFileExtensions(string fileExtension)
+        {
+            string[] parts = fileExtension?.Split('|');
+            if (parts == null || parts.Length < 2)
+                return ["txt"];
+
+            string[] extensions = parts[1].Split(';', StringSplitOptions.TrimEntries)
+                .Where(pattern => pattern.StartsWith("*.", StringComparison.Ordinal) && pattern.Length > 2)
+                .Select(pattern => pattern.Substring(2))
+                .ToArray();
+
+            return extensions.Length > 0 ? extensions : ["txt"];
+        }
+
         private string ShowOpenDialogOnMainThread(string title, string fileExtension)
         {
-            // Parse the filter string (e.g., "CSV|*.csv" or "XLSX|*.xlsx")
-            string extension = ".txt";
-            if (!string.IsNullOrEmpty(fileExtension))
-            {
-                var parts = fileExtension.Split('|');
-                if (parts.Length > 1)
-                {
-                    var filterPart = parts[1];
-                    if (filterPart.StartsWith("*."))
-                    {
-                        extension = filterPart.Substring(1);
-                    }
-                }
-            }
+            string[] extensions = GetOpenFileExtensions(fileExtension);
 
             // Create NSOpenPanel
             var openPanel = objc_msgSend(objc_getClass("NSOpenPanel"), sel_registerName("openPanel"));
@@ -237,7 +262,7 @@ namespace FPVMacsideCore
             }
 
             // Set allowed file types
-            var allowedTypes = CreateNSArray(new string[] { extension.TrimStart('.') });
+            var allowedTypes = CreateNSArray(extensions);
             objc_msgSend(openPanel, sel_registerName("setAllowedFileTypes:"), allowedTypes);
             objc_msgSend(allowedTypes, sel_registerName("release"));
 
@@ -398,7 +423,9 @@ namespace FPVMacsideCore
 
                 public override void OpenFileManager(string directory)
         {
-            System.Diagnostics.Process.Start("open", directory);
+            var startInfo = new ProcessStartInfo("open");
+            startInfo.ArgumentList.Add(directory);
+            Process.Start(startInfo);
         }
 
         private bool IsMainThread()

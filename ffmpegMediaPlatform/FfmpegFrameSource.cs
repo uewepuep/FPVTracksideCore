@@ -217,7 +217,11 @@ namespace FfmpegMediaPlatform
 
             if (videoConfig.VideoMode == null || videoConfig.VideoMode.Index == -1)
             {
-                videoConfig.VideoMode = ffmpegMediaFramework.DetectOptimalMode(GetModes());    
+                Mode optimalMode = ffmpegMediaFramework.DetectOptimalMode(GetModes());
+                if (optimalMode != null)
+                {
+                    videoConfig.VideoMode = optimalMode;
+                }
             }
 
             // Calculate buffer size based on video mode
@@ -921,6 +925,8 @@ namespace FfmpegMediaPlatform
         protected virtual void ProcessCameraFrame()
         {
             FrameProcessNumber++;
+
+            OnFrameCaptured(buffer);
 
             // OVERLAY HOOK: allow subscribers (e.g. ArUco overlay) to burn visuals into the raw
             // BGRA buffer before it reaches both the recorder and the display.

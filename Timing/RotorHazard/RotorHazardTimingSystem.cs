@@ -30,7 +30,7 @@ namespace Timing.RotorHazard
         }
     }
 
-    public class RotorHazardTimingSystem : ITimingSystemWithRSSI, IRemoteMarshalUpdatable, IEventAware
+    public class RotorHazardTimingSystem : ITimingSystemWithRSSI, IRemoteMarshalUpdatable, IEventAware, IRaceResetAware
     {
 
         private bool connected;
@@ -146,8 +146,16 @@ namespace Timing.RotorHazard
 
         public bool MarshalSupported
         {
-            get { return VersionAtLeast(ServerInfo.plugin_version, MarshalMinimumPluginVersion); }
+            // Lean mode reuses a single heat and never saves races, so RH has no persisted
+            // race for its own saved-race marshaling to act on - hide marshal correction
+            // whenever it's on, regardless of plugin version.
+            get { return VersionAtLeast(ServerInfo.plugin_version, MarshalMinimumPluginVersion) && !LeanMode; }
         }
+
+        // Cached from the last ts_get_lean_mode/ts_set_lean_mode ack. Authoritative state
+        // lives server-side (RH's _ts_lean_mode) - this is just a local mirror for gating
+        // MarshalSupported, refreshed on every connect and every explicit Get/Set call.
+        public bool LeanMode { get; private set; }
 
         // Tolerant dotted-version comparison (e.g. "1.2.0" >= "1.2.0") - strips anything from a
         // '-' onward first, since RH's own release_version can carry a "-beta.1"-style suffix
@@ -204,10 +212,17 @@ namespace Timing.RotorHazard
         {
             try
             {
+                // Never leave a previous socket alive behind a new one
+                Disconnect();
+
                 bool result = false;
                 using (Waiter reponseWaiter = new Waiter())
                 {
                     SocketIOOptions options = new SocketIOOptions();
+
+                    // TimingSystemManager.MaintainConnection handles reconnecting. SocketIOClient's own retry would leave orphaned sockets connecting in the background.
+                    options.Reconnection = false;
+
                     if (!string.IsNullOrEmpty(settings.AdminUsername) || !string.IsNullOrEmpty(settings.AdminPassword))
                     {
                         string credentials = settings.AdminUsername + ":" + settings.AdminPassword;
@@ -218,31 +233,32 @@ namespace Timing.RotorHazard
                         };
                     }
 
-                    socket = new SocketIO("http://" + settings.HostName + ":" + settings.Port, options);
-                    socket.OnConnected += (object sender, EventArgs e) =>
+                    SocketIO newSocket = new SocketIO("http://" + settings.HostName + ":" + settings.Port, options);
+                    socket = newSocket;
+                    newSocket.OnConnected += (object sender, EventArgs e) =>
                     {
                         if (reponseWaiter.IsDisposed)
                             return;
 
                         try
                         {
-                            socket.On("ts_lap_data", OnLapData);
-                            socket.On("stage_ready", OnStageReady);
-                            socket.On("frequency_set", (a) => { });
-                            socket.On("frequency_data", OnFrequencyData);
-                            socket.On("environmental_data", OnEnvironmentData);
-                            socket.On("node_data", OnNodeData);
-                            socket.On("heartbeat", HeartBeat);
-                            socket.On("load_all", e =>
+                            newSocket.On("ts_lap_data", OnLapData);
+                            newSocket.On("stage_ready", OnStageReady);
+                            newSocket.On("frequency_set", (a) => { });
+                            newSocket.On("frequency_data", OnFrequencyData);
+                            newSocket.On("environmental_data", OnEnvironmentData);
+                            newSocket.On("node_data", OnNodeData);
+                            newSocket.On("heartbeat", HeartBeat);
+                            newSocket.On("load_all", e =>
                             {
                                 Logger.TimingLog.Log(this, "Load All");
                             });
-                            socket.On("ts_race_marshal", OnRaceMarshal);
+                            newSocket.On("ts_race_marshal", OnRaceMarshal);
 
                             connected = true;
                             Logger.TimingLog.Log(this, "Connected");
 
-                            socket.EmitAsync("ts_server_info", OnServerInfo);
+                            newSocket.EmitAsync("ts_server_info", OnServerInfo);
                             SendEventMetaData();
 
                             connectionCount++;
@@ -252,11 +268,21 @@ namespace Timing.RotorHazard
                             Logger.TimingLog.LogException(this, ex);
                             connected = false;
                         }
+                        finally
+                        {
+                            reponseWaiter.Set();
+                        }
                     };
 
                     lastBeatTime = DateTime.Now;
-                    socket?.ConnectAsync();
-                    result = reponseWaiter.WaitOne(TimeOut);
+                    newSocket.ConnectAsync();
+                    reponseWaiter.WaitOne(TimeOut);
+                    result = connected;
+                }
+
+                if (!result)
+                {
+                    Disconnect();
                 }
                 return result;
             }
@@ -348,6 +374,46 @@ namespace Timing.RotorHazard
         private void OnServerInfo(SocketIOResponse response)
         {
             ServerInfo = response.GetValue<ServerInfo>();
+
+            // Lean Mode is a plain staged setting now (RotorHazardSettings.LeanMode) - RH is
+            // pushed to converge on whatever's configured every time we (re)connect, rather
+            // than FPVTrackSide fetching and mirroring RH's own current value. Always sent,
+            // not version gated: the first plugin to ship lean mode (upstream 1.1.2) doesn't
+            // report plugin_version at all. Plugins without ts_set_lean_mode never ack it, so
+            // LeanMode just stays false.
+            socket?.EmitAsync("ts_set_lean_mode", OnLeanModeAck, new LeanModeRequest { lean_mode = settings.LeanMode });
+        }
+
+        private struct LeanModeRequest
+        {
+            public bool lean_mode { get; set; }
+        }
+
+        private struct LeanModeResponse
+        {
+            public bool lean_mode { get; set; }
+            public string error { get; set; }
+        }
+
+        private void OnLeanModeAck(SocketIOResponse response)
+        {
+            try
+            {
+                LeanModeResponse state = response.GetValue<LeanModeResponse>();
+                LeanMode = state.lean_mode;
+
+                // RH only allows this to change between races (race must be READY) - failing
+                // to converge on reconnect isn't fatal (MarshalSupported just keeps gating off
+                // whatever RH last confirmed), but worth a log line since nothing else surfaces it.
+                if (!string.IsNullOrEmpty(state.error))
+                {
+                    Logger.TimingLog.Log(this, "Lean Mode not applied: " + state.error);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.TimingLog.LogException(this, ex);
+            }
         }
 
         public bool TimeSync()
@@ -459,9 +525,17 @@ namespace Timing.RotorHazard
         {
             //{[{"current_rssi":[57,57,49,41],"frequency":[5658,5695,5760,5800],"loop_time":[1020,1260,1092,1136],"crossing_flag":[false,false,false,false]}]}
 
-            lastBeat = response.GetValue<Heartbeat>();
             connected = true;
             lastBeatTime = DateTime.Now;
+
+            try
+            {
+                lastBeat = response.GetValue<Heartbeat>();
+            }
+            catch (Exception ex)
+            {
+                Logger.TimingLog.LogException(this, ex);
+            }
         }
 
         private void OnNodeData(SocketIOResponse response)
@@ -569,6 +643,13 @@ namespace Timing.RotorHazard
             time = rotorhazardStart;
 
             return detecting;
+        }
+
+        // RH owns its race lifecycle - ending detection here would stop a race on RH (or leave an
+        // idle one in DONE, blocking the next heat change). Any leftover race is flushed when the
+        // next race stages.
+        public void OnConnected(bool raceRunning)
+        {
         }
 
         public bool EndDetection(EndDetectionType type)
@@ -805,6 +886,11 @@ namespace Timing.RotorHazard
             {
                 race_id = marshalData.RaceID,
                 pilot_id = marshalData.PilotID,
+                enter_at = marshalData.EnterAt,
+                exit_at = marshalData.ExitAt,
+
+                // Every lap, invalid ones as deleted. RH replaces the run's laps with this list and
+                // echoes it back, and RaceManager.OnRaceMarshal pairs the two by index.
                 laps = marshalData.Laps.Select(l => new RaceMarshalUpdateLap
                 {
                     deleted = !l.Valid,
@@ -861,6 +947,18 @@ namespace Timing.RotorHazard
                 return;
 
             socket?.EmitAsync("ts_event_info", new EventInfo { name = eventMetaData.Name });
+        }
+
+        // RH saves a new race for every attempt, all tagged with our race ID. Unlink them so
+        // marshalling only reaches the attempt we still hold. Plugins without the handler ignore it.
+        public void RaceReset(Guid raceId)
+        {
+            if (!Connected)
+                return;
+
+            Logger.TimingLog.Log(this, "Race reset: " + raceId);
+
+            socket?.EmitAsync("ts_race_reset", new RaceReset { race_id = raceId });
         }
     }
 }

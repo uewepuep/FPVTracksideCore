@@ -514,6 +514,7 @@ namespace Composition.Nodes
                 objectProperties.AddChild(newNode);
                 newNode.OnChanged += ChildValueChanged;
                 newNode.OnFocusNext += MoveFocusNext;
+                newNode.OnFocusPrevious += MoveFocusPrevious;
             }
         }
 
@@ -883,6 +884,36 @@ namespace Composition.Nodes
             }
         }
 
+        public void MoveFocusPrevious(PropertyNode<T> current)
+        {
+            bool found = false;
+
+            // Try and find the previous spot
+            foreach (PropertyNode<T> node in objectProperties.Children.OfType<PropertyNode<T>>().Reverse())
+            {
+                if (found)
+                {
+                    if (node.Focus())
+                    {
+                        return;
+                    }
+                }
+                else if (node == current)
+                {
+                    found = true;
+                }
+            }
+
+            // Now just find the last..
+            foreach (PropertyNode<T> node in objectProperties.Children.OfType<PropertyNode<T>>().Reverse())
+            {
+                if (node.Focus())
+                {
+                    return;
+                }
+            }
+        }
+
         public override bool OnMouseInput(MouseInputEvent mouseInputEvent)
         {
             base.OnMouseInput(mouseInputEvent);
@@ -927,6 +958,7 @@ namespace Composition.Nodes
 
         public event Action<Change> OnChanged;
         public event Action<PropertyNode<T>> OnFocusNext;
+        public event Action<PropertyNode<T>> OnFocusPrevious;
 
         private object originalValue;
 
@@ -985,6 +1017,11 @@ namespace Composition.Nodes
         {
             OnFocusNext?.Invoke(this);
         }
+
+        public void FocusPrevious()
+        {
+            OnFocusPrevious?.Invoke(this);
+        }
     }
 
     public class NamedPropertyNode<T> : PropertyNode<T>
@@ -1019,7 +1056,10 @@ namespace Composition.Nodes
                 }
             }
 
-            string translated = Translator.GetPropertyName<T>(pi.Name, name);
+            // pi can be null - PropertyNode's own constructor already tolerates it (this class
+            // is also used for rows with no backing PropertyInfo, e.g. RotorHazardLeanModePropertyNode,
+            // whose value lives on a remote server rather than a local settings property).
+            string translated = Translator.GetPropertyName<T>(pi?.Name, name);
 
             NameNode = new TextNode(translated, textColor);
             NameNode.Alignment = RectangleAlignment.BottomLeft;
@@ -1143,6 +1183,7 @@ namespace Composition.Nodes
             TextValue.TextChanged += SetValue;
             TextValue.Alignment = RectangleAlignment.BottomLeft;
             TextValue.OnTab += FocusNext;
+            TextValue.OnShiftTab += FocusPrevious;
             TextValue.OnReturn += FocusNext;
             TextValue.AllowsUnicode = allowUnicode;
 
@@ -1198,6 +1239,7 @@ namespace Composition.Nodes
             Value.TextChanged += SetValue;
             Value.Alignment = RectangleAlignment.BottomLeft;
             Value.OnTab += FocusNext;
+            Value.OnShiftTab += FocusPrevious;
             Value.OnReturn += FocusNext;
 
             textBackgroundNode.AddChild(Value);

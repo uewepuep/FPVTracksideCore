@@ -17,11 +17,18 @@ namespace UI.Nodes
     // rather than staying purely local.
     public class MarshalEditorNode : LapEditorNode
     {
-        private ColorNode graphBackground;
-        private RSSIWaveformGraph waveformGraph;
+        protected ColorNode graphBackground;
+        protected RSSIWaveformGraph waveformGraph;
 
-        private RSSIWaveform waveform;
-        private LapEditorContainer selectedLapContainer;
+        protected RSSIWaveform waveform;
+        protected LapEditorContainer selectedLapContainer;
+
+        // Laps that a recalculation replaced. Their rows are already in the database, and
+        // LapEditorNode.OkButton_OnClick only writes what is still in lapContainers, so without
+        // this they would survive alongside the recalculated set. Removed outright on Ok rather
+        // than disqualified: the RSSI trace can always rebuild them, and keeping them would pile
+        // up a deleted copy of every lap on the timer each time the race is recalculated.
+        private readonly List<Lap> replacedLaps = new List<Lap>();
 
         protected override string TitleText => "Marshal / Lap Editor - " + Pilot.Name;
         protected override RectangleF TitleBounds => new RectangleF(0, 0, 0.9f, 0.045f);
@@ -57,14 +64,23 @@ namespace UI.Nodes
             graphBackground.RelativeBounds = new RectangleF(0.01f, 0.06f, 0.98f, 0.45f);
             inner.AddChild(graphBackground);
 
-            waveformGraph = new RSSIWaveformGraph();
+            waveformGraph = CreateWaveformGraph();
             waveformGraph.RelativeBounds = new RectangleF(0, 0, 1, 1);
             waveformGraph.ThresholdsDragged += WaveformGraph_ThresholdsDragged;
             waveformGraph.LapTapped += WaveformGraph_LapTapped;
             graphBackground.AddChild(waveformGraph);
         }
 
-        public void SetWaveform(RSSIWaveform waveform)
+        /// <summary>
+        /// The graph node to plot into. A subclass whose trace is not a receiver RSSI returns its
+        /// own here rather than this class growing to know about it.
+        /// </summary>
+        protected virtual RSSIWaveformGraph CreateWaveformGraph()
+        {
+            return new RSSIWaveformGraph();
+        }
+
+        public virtual void SetWaveform(RSSIWaveform waveform)
         {
             this.waveform = waveform;
 
@@ -82,8 +98,12 @@ namespace UI.Nodes
             if (waveform == null)
                 return;
 
-            IEnumerable<TimeSpan> crossings = lapContainers.Where(lc => lc.Valid).Select(lc => lc.End - Race.Start);
-            waveformGraph.SetWaveform(waveform.Times, waveform.Values, enterAt, exitAt, crossings);
+            waveformGraph.SetWaveform(waveform.Times, waveform.Values, enterAt, exitAt, CurrentCrossings());
+        }
+
+        protected IEnumerable<TimeSpan> CurrentCrossings()
+        {
+            return lapContainers.Where(lc => lc.Valid).Select(lc => lc.End - Race.Start);
         }
 
         // Bidirectional selection: clicking a lap row highlights it on the graph (this hook,
@@ -99,7 +119,26 @@ namespace UI.Nodes
             SelectLapContainer(lc);
         }
 
-        private void SelectLapContainer(LapEditorContainer lc)
+        /// <summary>
+        /// Adds a lap ending at the given time from the race start, wired up like every other
+        /// container. For a subclass that adds a crossing the timer did not record.
+        /// </summary>
+        protected LapEditorContainer AddLapContainer(TimeSpan crossing)
+        {
+            DateTime end = Race.Start + crossing;
+
+            LapEditorContainer newLC = new LapEditorContainer(Race.Start, end, ChannelColor);
+            newLC.OnValidityChanged += UpdateNumbersEtc;
+            newLC.OnSplitLap += OnSplitLap;
+            newLC.OnTimeChanged += () => { UpdateNumbersEtc(); };
+
+            lapContainers.Add(newLC);
+            OnLapContainerCreated(newLC);
+
+            return newLC;
+        }
+
+        protected void SelectLapContainer(LapEditorContainer lc)
         {
             if (selectedLapContainer != null)
             {
@@ -146,32 +185,53 @@ namespace UI.Nodes
 
             List<RSSICrossingCalculator.Crossing> crossings = RSSICrossingCalculator.Calculate(waveform.Times, waveform.Values, enterAt, exitAt);
 
-            // NOTE: this replaces all laps with the recalculated set - unlike RotorHazard's own
-            // Recalculate, it doesn't yet preserve manually-added laps separately, since
-            // LapEditorContainer doesn't currently track a lap's source. Good enough for a first
-            // pass; worth revisiting if that distinction turns out to matter in practice.
+            RebuildLapsFromCrossings(crossings.Select(c => c.LapTime));
+            RefreshGraph(enterAt, exitAt);
+        }
+
+        /// <summary>
+        /// Replaces every lap with one ending at each of the given times, measured from the race
+        /// start. The laps that go are remembered in replacedLaps and removed on Ok.
+        ///
+        /// NOTE: this replaces all laps with the recalculated set - unlike RotorHazard's own
+        /// Recalculate, it doesn't yet preserve manually-added laps separately, since
+        /// LapEditorContainer doesn't currently track a lap's source. Good enough for a first
+        /// pass; worth revisiting if that distinction turns out to matter in practice.
+        /// </summary>
+        private void RebuildLapsFromCrossings(IEnumerable<TimeSpan> crossings)
+        {
             foreach (LapEditorContainer lc in lapContainers.ToArray())
             {
+                // Remove() only detaches the node - it is the same call LapEditorNode.Layout
+                // uses to re-flow the grid - so a container backed by a real Lap has to be
+                // remembered here and disqualified on Ok. One created by an earlier
+                // recalculation in this session was never written, so dropping it is enough.
                 lc.Remove();
+
+                if (lc.Lap != null)
+                {
+                    replacedLaps.Add(lc.Lap);
+                }
             }
             lapContainers.Clear();
             selectedLapContainer = null;
 
             DateTime raceStart = Race.Start;
             DateTime prevEnd = raceStart;
-            foreach (RSSICrossingCalculator.Crossing crossing in crossings.OrderBy(c => c.LapTime))
+
+            foreach (TimeSpan crossing in crossings.OrderBy(c => c))
             {
-                DateTime end = raceStart + crossing.LapTime;
+                DateTime end = raceStart + crossing;
                 LapEditorContainer newLC = new LapEditorContainer(prevEnd, end, ChannelColor);
                 newLC.OnValidityChanged += UpdateNumbersEtc;
                 newLC.OnSplitLap += OnSplitLap;
                 newLC.OnTimeChanged += () => { UpdateNumbersEtc(); };
 
                 // Mirrors RotorHazard's own "auto-delete late laps" in marshal.js - a crossing
-                // found past the race's actual length is almost always RSSI noise from the
-                // capture window extending beyond the race (e.g. the pilot re-crossing the gate
-                // after the race ended), not a real lap.
-                if (crossing.LapTime > Race.Length)
+                // found past the race's actual length is almost always noise from the capture
+                // window extending beyond the race (e.g. the pilot re-crossing the gate after
+                // the race ended), not a real lap.
+                if (crossing > Race.Length)
                 {
                     newLC.Valid = false;
                     newLC.Refresh();
@@ -184,24 +244,58 @@ namespace UI.Nodes
 
             Layout();
             UpdateNumbersEtc();
-            RefreshGraph(enterAt, exitAt);
         }
 
         protected override void OkButton_OnClick(MouseInputEvent mie)
         {
+            // Before the base creates the recalculated laps and renumbers, so that its
+            // ReCalculateLaps does not count the replaced ones among the valid detections.
+            foreach (Lap replaced in replacedLaps)
+            {
+                if (WaveformCanRebuild(replaced))
+                {
+                    RaceManager.RemoveLap(replaced);
+                }
+                else
+                {
+                    RaceManager.DisqualifyLap(replaced, Detection.ValidityTypes.Marshall);
+                }
+            }
+            replacedLaps.Clear();
+
             base.OkButton_OnClick(mie);
             PushMarshalUpdate();
         }
 
+        // A replaced lap is only removed if the trace could rebuild it: enough samples, covering
+        // the lap's time, with a real signal in it. A missing, truncated or flat trace (history
+        // not saved, receiver not recording) is no record of anything, so the lap is kept, disqualified.
+        private bool WaveformCanRebuild(Lap lap)
+        {
+            if (waveform == null || waveform.Times == null || waveform.Values == null)
+                return false;
+
+            if (waveform.Times.Length < 10 || waveform.Values.Length < 10)
+                return false;
+
+            TimeSpan raceTime = lap.EndRaceTime;
+            if (raceTime < waveform.Times.First() || raceTime > waveform.Times.Last())
+                return false;
+
+            return waveform.Values.Max() - waveform.Values.Min() >= 20;
+        }
+
         private void PushMarshalUpdate()
         {
-            Lap[] currentLaps = Race.GetLaps(l => l.Pilot == Pilot).OrderBy(l => l.Number).ToArray();
+            Lap[] currentLaps = Race.GetLaps(l => l.Pilot == Pilot).OrderBy(l => l.End).ToArray();
 
             MarshalData marshalData = new MarshalData
             {
                 RaceID = Race.ID,
                 PilotID = Pilot.ID,
                 PilotName = Pilot.Name,
+                EnterAt = waveform != null ? waveformGraph.EnterAt : null,
+                ExitAt = waveform != null ? waveformGraph.ExitAt : null,
                 Laps = currentLaps.Select((lap, index) => new MarshalLap
                 {
                     LapNumber = index,

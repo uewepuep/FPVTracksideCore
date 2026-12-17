@@ -100,7 +100,14 @@ namespace ImageServer
 
         public override void CleanUp()
         {
-            StopProcessing();
+            if (!StopProcessing())
+            {
+                // imageProcessor didn't stop in time. It may still be mid-call into the
+                // native/COM reader, so releasing it now (via base.CleanUp()) would race
+                // with that thread and crash (e.g. InvalidComObjectException). Leave
+                // everything in place rather than risk that race.
+                return;
+            }
 
             base.CleanUp();
 
@@ -181,6 +188,8 @@ namespace ImageServer
         {
             return new FrameTextureSample(graphicsDevice, FrameWidth, FrameHeight, SurfaceFormat);
         }
+
+        public override bool HasUnreadFrame => rawTextures?.HasUnread ?? false;
 
         public override bool UpdateTexture(GraphicsDevice graphicsDevice, int drawFrameCount, ref Texture2D texture2D)
         {

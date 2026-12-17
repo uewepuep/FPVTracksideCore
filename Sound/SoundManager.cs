@@ -88,6 +88,8 @@ namespace Sound
 
         public TimeSpan PilotAnnounceTime { get; set; }
 
+        public SpotterModes SpotterMode { get; set; }
+
         public Profile Profile { get; private set; }
 
         public Units Units { get; set; }
@@ -281,6 +283,7 @@ namespace Sound
                     new Sound() { Key = SoundKey.RaceAnnounceResults, TextToSpeech = "Results of Round {round} {type} {race} {bracket}. ", Category = Sound.SoundCategories.Announcements },
 
                     new Sound() { Key = SoundKey.AnnouncePilotChannel, TextToSpeech = "{pilot} on {band}{channel}", Category = Sound.SoundCategories.Announcements },
+                    new Sound() { Key = SoundKey.AnnounceSpotters, TextToSpeech = "Spotting this race {pilots}", Category = Sound.SoundCategories.Announcements },
                     new Sound() { Key = SoundKey.PilotResult, TextToSpeech = "{pilot} {position}", Category = Sound.SoundCategories.Announcements },
 
                     new Sound() { Key = SoundKey.NameTest, TextToSpeech = "{pilot}", Category = Sound.SoundCategories.Announcements },
@@ -577,7 +580,47 @@ namespace Sound
                     }
                 }
                 HighlightPilot(null);
+
+                if (!backgroundQueueStopping)
+                {
+                    PlaySpotters(race);
+                }
             });
+        }
+
+        public Race GetSpotterRace(Race race)
+        {
+            if (race == null || race.Round == null || SpotterMode == SpotterModes.None)
+                return null;
+
+            // Spotting rotates within the races of this round (and bracket), wrapping around at either end.
+            Race[] races = eventManager.RaceManager.GetRaces(race.Round).Where(r => r.Bracket == race.Bracket && r.PilotChannels.Any()).ToArray();
+            int index = Array.IndexOf(races, race);
+            if (index < 0 || races.Length < 2)
+                return null;
+
+            // If pilots spot before their race, this race's spotters are the pilots in the next race.
+            // If pilots spot after their race, this race's spotters are the pilots in the previous race.
+            int offset = SpotterMode == SpotterModes.PilotsSpotBeforeTheirRace ? 1 : -1;
+            return races[(index + offset + races.Length) % races.Length];
+        }
+
+        private void PlaySpotters(Race race)
+        {
+            Race spotterRace = GetSpotterRace(race);
+            if (spotterRace == null)
+                return;
+
+            Pilot[] spotters = spotterRace.Pilots.Where(p => !race.HasPilot(p)).ToArray();
+            if (!spotters.Any())
+                return;
+
+            SpeechParameters parameters = new SpeechParameters();
+            parameters.Priority = 1000;
+            parameters.SecondsExpiry = 60;
+            parameters.Add(SpeechParameters.Types.pilots, spotters);
+
+            PlaySoundBlocking(SoundKey.AnnounceSpotters, parameters);
         }
 
         private void PlayInTheHole(Race nextRace)
@@ -906,6 +949,10 @@ namespace Sound
         public void Lap(Lap lap)
         {
             if (lap == null) return;
+
+            // Laps added to a finished race come from editing (lap editor, marshalling), not
+            // from a pilot crossing the gate, so there is nothing to announce.
+            if (!lap.Race.Running) return;
 
             PlaySound(SoundKey.Detection, new SpeechParameters());
 

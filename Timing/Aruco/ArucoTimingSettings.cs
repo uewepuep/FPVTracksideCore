@@ -47,6 +47,7 @@ namespace Timing.Aruco
 
         [Category("Detection")]
         [Description("Milliseconds the marker must stay out of view before a lap/sector crossing is emitted.")]
+        [DisplayName("Flicker Length (ms)")]
         public int FlickerLengthMs { get; set; }
 
         [Category("Detection")]
@@ -75,6 +76,21 @@ namespace Timing.Aruco
         [DisplayName("Lost Signal Threshold")]
         [Description("Signal ratio below which a frame is treated as lost signal (0.0 - 1.0). RF snow ~0.01-0.07, live video ~0.6-0.85. Lower = less aggressive. Only used when Ignore Lost-Signal Frames is enabled.")]
         public float LostSignalThreshold { get; set; }
+
+        [Category("Lap Validation")]
+        [DisplayName("Validation Time (s)")]
+        [Description("During a race, a crossing less than this many seconds after the pilot's previous lap is not recorded as a new lap (see Correct Flicker Laps). While ArUco is doing the timing, Add Lap (shortcut, Alt + click, Add Lap Now) records a lap that gives way to ArUco: ignored within this time after a crossing or another such lap, and replaced by a crossing within this time of it. After that, a crossing that would make a lap shorter than the event's Min Lap Time is not recorded either. 0 turns all of this off: every crossing is recorded and checked against the Min Lap Time as with an RF timer, and Add Lap is the standard manual lap. Only the reference (Primary) instance's setting is used.")]
+        public float ValidationSeconds { get; set; }
+
+        [Category("Lap Validation")]
+        [DisplayName("Correct Flicker Laps")]
+        [Description("During a race, when a crossing arrives less than Validation Time after the previous ArUco lap, keep the new one and disqualify the previous one. A gate pass ends when the marker leaves view, so if it drops out on the way through, the later crossing is the real one. Off, the new crossing is dropped instead. A crossing that close after a standard manual lap is always dropped. Dropped crossings stay in the marker count log for the Marshal / Lap Editor. Only the reference (Primary) instance's setting is used, and only while ArUco is doing the timing.")]
+        public bool CorrectFlickerLaps { get; set; }
+
+        [Category("Marshal")]
+        [DisplayName("Record Marker Count Log")]
+        [Description("Record the number of markers seen on each pilot's channel, every frame, for the whole race. This is what the Marshal / Lap Editor plots behind the lap times, and what its recalculate button reads, so a race recorded without it can only be marshalled by hand afterwards. Written to events/<EventID>/aruco_waveform/<RaceID>.json - roughly 100KB per pilot per minute - and kept until the event folder is deleted. Only the reference (Primary) instance records; Split instances ignore this.")]
+        public bool RecordMarkerCountLog { get; set; }
 
         [Category("Overlay")]
         [DisplayName("Show Marker Box")]
@@ -118,6 +134,9 @@ namespace Timing.Aruco
             UseMultiThreadDetection = true;
             IgnoreLostSignal = false;
             LostSignalThreshold = 0.4f;
+            ValidationSeconds = 3;
+            CorrectFlickerLaps = false;
+            RecordMarkerCountLog = false;
             ShowMarkerBox = true;
             ShowMarkerId = true;
             ShowMarkerSizePercent = true;

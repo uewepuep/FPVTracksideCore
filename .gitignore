@@ -18,3 +18,19 @@ ffmpegMediaPlatform/ffmpeg
 Webb/httpfiles/Channels.json
 /UI/~$Translations.xlsx
 /UI/.~lock.Translations.xlsx#
+/.claude
+
+# ApiSandbox demo data (dotnet run --project ApiSandbox)
+sandbox-data/
+
+# Seeder web app: source in SeederUI/, build output embedded from Webb/Seeder/UI
+SeederUI/node_modules/
+SeederUI/.node/
+SeederUI/.nuxt/
+SeederUI/.output/
+SeederUI/dist
+Webb/Seeder/UI/
+
+# Python
+__pycache__/
+*.pyc

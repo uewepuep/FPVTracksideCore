@@ -45,7 +45,11 @@ namespace Spreadsheets
             pilots = new List<string>();
 
             sheet = new OpenSheet();
-            sheet.Open(excelFile, sheetname);
+            if (!sheet.Open(excelFile, sheetname, createIfMissing: false))
+            {
+                Logger.AllLog.Log(this, $"Could not load sheet format '{file.Name}': no '{sheetname}' worksheet found.");
+                return;
+            }
             int i = 1;
             foreach (string heading in sheet.GetRowText(1))
             {
@@ -85,6 +89,8 @@ namespace Spreadsheets
 
             LockChannels = GetBoolSetting(settings, "lock channels");
             CreateBrackets = GetBoolSetting(settings, "create brackets");
+
+            Logger.Sheets.Log(this, $"Loaded '{file.Name}': Channels={Channels} (raw '{channels}'), LockChannels={LockChannels} (raw '{GetSetting(settings, "lock channels")}'), CreateBrackets={CreateBrackets}, Pilots={pilots.Count}");
         }
 
         public bool GetBoolSetting(List<string> settings, string name)
@@ -192,17 +198,16 @@ namespace Spreadsheets
         public IEnumerable<SheetRace> GetRaces(string eventType, int round)
         {
             int column = GetColumn(eventType, round);
-            if (column > 0)
+            if (column > 0 && Channels > 0)
             {
                 int raceStartIndex = 2;
                 int raceNumber = 1;
-                bool hasData = false;
-                List<SheetPilotChannel> sheetPilotChannels;
+                bool hasData;
                 do
                 {
                     hasData = false;
 
-                    sheetPilotChannels = new List<SheetPilotChannel>();
+                    List<SheetPilotChannel> sheetPilotChannels = new List<SheetPilotChannel>();
                     for (int i = 0; i < Channels; i++)
                     {
                         string pilotName = sheet.GetText(raceStartIndex + i, column);
@@ -210,22 +215,18 @@ namespace Spreadsheets
                         if (!string.IsNullOrEmpty(pilotName))
                             hasData = true;
 
-                        if (pilots.Contains(pilotName))
+                        if (pilots.Contains(pilotName, SheetNameComparer.Instance))
                         {
                             sheetPilotChannels.Add(new SheetPilotChannel(pilotName, i));
                         }
                     }
 
+                    // Yield every block with data, even if no pilots are known yet (eg "#N/A" from a formula
+                    // waiting on earlier results). Race numbers must match the block index, see GetRaceRow.
                     if (hasData)
                     {
-                        // Only yield a race when at least one pilot in the block is recognized.
-                        if (sheetPilotChannels.Any())
-                        {
-                            yield return new SheetRace(eventType, round, raceNumber, sheetPilotChannels);
-                            raceNumber++;
-                        }
-
-                        // Advance to next block regardless so loop terminates properly.
+                        yield return new SheetRace(eventType, round, raceNumber, sheetPilotChannels);
+                        raceNumber++;
                         raceStartIndex += Channels;
                     }
                 }
@@ -316,7 +317,7 @@ namespace Spreadsheets
                 for (int i = 0; i < Channels; i++)
                 {
                     string sheetName = sheet.GetText(raceRowStart + i, nameColumn);
-                    if (sheetName == oldPilotSheetName)
+                    if (SheetNameComparer.Instance.Equals(sheetName, oldPilotSheetName))
                     {
                         sheet.SetValue(raceRowStart + i, nameColumn, newPilotSheetName);
                     }
@@ -384,7 +385,7 @@ namespace Spreadsheets
             excelFile.CopyTo(file.FullName);
 
             ISheet sheet2 = new OpenSheet();
-            sheet2.Open(file, "FPVTrackside");
+            sheet2.Open(file, "FPVTrackside", createIfMissing: false);
 
             foreach (var column in headingColumnMap)
             {
@@ -479,6 +480,26 @@ namespace Spreadsheets
         public override string ToString()
         {
             return EventType + " " + Round + "-" + Number + " [" + PilotChannels.Count() + "]";
+        }
+    }
+
+    // Sheet pilot names are typed by hand, so "dan " in a race cell should still be the same
+    // pilot as "Dan" in the seed list. Used everywhere sheet names are compared or looked up.
+    public class SheetNameComparer : IEqualityComparer<string>
+    {
+        public static readonly SheetNameComparer Instance = new SheetNameComparer();
+
+        public bool Equals(string x, string y)
+        {
+            return string.Equals(x?.Trim(), y?.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public int GetHashCode(string obj)
+        {
+            if (obj == null)
+                return 0;
+
+            return StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Trim());
         }
     }
 

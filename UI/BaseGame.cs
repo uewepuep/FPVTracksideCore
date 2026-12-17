@@ -182,6 +182,13 @@ namespace UI
 
             base.LoadContent();
 
+            if (Theme.Current == null)
+            {
+                Logger.UI.Log(this, "No themes could be loaded - unable to continue startup.");
+                Exit();
+                return;
+            }
+
             float inversScale = ApplicationProfileSettings.Instance.InverseResolutionScalePercent / 100.0f;
             if (inversScale > 0)
             {
@@ -263,6 +270,14 @@ namespace UI
         public void LoadTranslations()
         {
             Translator[] translators = TranslatorFactory.Load().ToArray();
+
+            // Translation sweep: FPVTRACKSIDE_TRANSLATION_SWEEP=1 records every key the app asks for that the file is missing
+            Translator english = translators.FirstOrDefault(t => t.Language == "English");
+            if (english != null && Environment.GetEnvironmentVariable("FPVTRACKSIDE_TRANSLATION_SWEEP") == "1")
+            {
+                Translator.RecordMissing(english.ItemNames, Path.Combine(IOTools.WorkingDirectory.FullName, "TranslationsMissing.tsv"));
+            }
+
             Translator t = translators.FirstOrDefault(t => t.Language == ApplicationProfileSettings.Instance.Language);
             if (t != null)
             {

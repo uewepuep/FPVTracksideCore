@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using RaceLib.Format;
 using System;
 using System.Collections.Generic;
@@ -1323,6 +1323,7 @@ namespace RaceLib
                 EventManager.LapRecordManager.ResetRace(race);
                 EventManager.ResultManager.ClearPoints(race);
                 EventManager.GameManager.ClearRace(race);
+                TimingSystemManager.RaceReset(race.ID);
 
                 OnRaceReset?.Invoke(race);
             }
@@ -1522,7 +1523,10 @@ namespace RaceLib
 
             if (lap != null)
             {
-                if (detection.TimingSystemType != TimingSystemType.Manual)
+                // Video timing (ArUco) decides short laps itself before they get here; its
+                // later crossing is the real one, which Lapalyser's guess does not know.
+                if (detection.TimingSystemType != TimingSystemType.Manual
+                    && detection.TimingSystemType != TimingSystemType.Video)
                     Lapalyser.OnLap(lap);
 
                 if (detection.Valid)
@@ -1565,6 +1569,31 @@ namespace RaceLib
             Channel c = race.GetChannel(pilot);
             EventManager.RaceManager.AddLap(new Detection(TimingSystemType.Manual, 0, pilot, c, time, lapNumber, true, 0));
             EventManager.RaceManager.RecalcuateLaps(pilot, race);
+        }
+
+        // A lap the operator adds while watching the race (the Add Lap shortcuts, Alt + click, Add Lap Now).
+        // While the race is running, a Primary timing system that implements ITimingSystemWithProvisionalLaps
+        // may take it over; otherwise it's a standard manual lap.
+        // The lap editor, marshalling and replay use AddManualLap, so their laps are never taken over.
+        public void AddProvisionalLap(Pilot pilot, DateTime time)
+        {
+            Race currentRace = CurrentRace;
+            if (currentRace != null && currentRace.Running)
+            {
+                Channel channel = currentRace.GetChannel(pilot);
+                ITimingSystem[] primeSystems = TimingSystemManager.PrimeSystems;
+
+                if (channel != null && primeSystems != null)
+                {
+                    foreach (ITimingSystemWithProvisionalLaps timingSystem in primeSystems.OfType<ITimingSystemWithProvisionalLaps>())
+                    {
+                        if (timingSystem.AddProvisionalLap(channel.Frequency, time))
+                            return;
+                    }
+                }
+            }
+
+            AddManualLap(pilot, time);
         }
 
         public void AddManualLap(Pilot pilot, DateTime time)
@@ -1903,6 +1932,9 @@ namespace RaceLib
             {
                 foreach (Lap lap in race.Laps.OrderBy(l => l.End))
                 {
+                    if (lap.Detection == null || lap.Pilot == null)
+                        continue;
+
                     Pilot pilot = EventManager.GetPilot(lap.Pilot.ID);
 
                     if (pilot != null)
@@ -2177,6 +2209,19 @@ namespace RaceLib
             SetLapValidity(lap, false, validityType);
         }
 
+        // Removes a lap and its detection entirely. Unlike disqualifying, this loses the lap, so
+        // it is only for laps that can be rebuilt - e.g. ones a marshal recalculation replaced,
+        // which the RSSI trace still holds. Disqualified first so records and UI drop it as usual.
+        public void RemoveLap(Lap lap)
+        {
+            DisqualifyLap(lap, Detection.ValidityTypes.Marshall);
+
+            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
+            {
+                lap.Race.RemoveLap(db, lap);
+            }
+        }
+
         public void SetLapValidity(Lap lap, bool valid, Detection.ValidityTypes validityType = Detection.ValidityTypes.ManualOverride)
         {
             SetDetectionValidity(lap.Race, lap.Detection, valid, validityType);
@@ -2203,6 +2248,132 @@ namespace RaceLib
 
             OnDetectionDisqualified?.Invoke(race, detection);
             OnLapsRecalculated?.Invoke(race);
+        }
+
+        // Applies a lap-timing correction for one pilot in one race, typically
+        // worked out from split-gate crossings by an external lap-review tool:
+        // lap-line crossings that were false are marked invalid (as Marshall) and
+        // missed ones are added as manual lap-end detections at anchor time +
+        // offset, the anchor being another crossing of the same pilot (so clock
+        // differences between machines don't matter). Works on any race of the
+        // open event, not just the current one. Everything is validated before
+        // anything changes; adding is idempotent (a valid lap end already within
+        // 250 ms of the target means it was applied before).
+        public bool ApplyLapCorrection(Guid raceId, Guid pilotId, IEnumerable<Guid> invalidate, IEnumerable<KeyValuePair<Guid, long>> add, out string error)
+        {
+            error = null;
+            Race race = GetRaceByRaceId(raceId);
+            if (race == null)
+            {
+                error = "race not found in the open event";
+                return false;
+            }
+            Pilot pilot = race.Pilots.FirstOrDefault(p => p != null && p.ID == pilotId);
+            if (pilot == null)
+            {
+                error = "pilot is not in that race";
+                return false;
+            }
+
+            Detection[] detections;
+            lock (race.Detections)
+            {
+                detections = race.Detections.ToArray();
+            }
+
+            List<Detection> toInvalidate = new List<Detection>();
+            foreach (Guid id in invalidate ?? Enumerable.Empty<Guid>())
+            {
+                Detection d = detections.FirstOrDefault(x => x.ID == id);
+                if (d == null || d.Pilot != pilot)
+                {
+                    error = "detection " + id + " not found for that pilot";
+                    return false;
+                }
+                if (!d.IsLapEnd)
+                {
+                    error = "detection " + id + " is not a lap-line crossing";
+                    return false;
+                }
+                toInvalidate.Add(d);
+            }
+
+            List<DateTime> toAdd = new List<DateTime>();
+            foreach (KeyValuePair<Guid, long> a in add ?? Enumerable.Empty<KeyValuePair<Guid, long>>())
+            {
+                Detection anchor = detections.FirstOrDefault(x => x.ID == a.Key);
+                if (anchor == null || anchor.Pilot != pilot)
+                {
+                    error = "anchor detection " + a.Key + " not found for that pilot";
+                    return false;
+                }
+                if (a.Value <= 0 || a.Value > 600000)
+                {
+                    error = "offset out of range";
+                    return false;
+                }
+                toAdd.Add(anchor.Time.AddMilliseconds(a.Value));
+            }
+
+            foreach (Detection d in toInvalidate)
+            {
+                SetDetectionValidity(race, d, false, Detection.ValidityTypes.Marshall);
+            }
+
+            if (toAdd.Any())
+            {
+                AddLapsToRace(race, pilot, toAdd);
+            }
+            else if (toInvalidate.Any())
+            {
+                RefreshPilotRecords(race, pilot);
+            }
+
+            Logger.RaceLog.LogCall(this, race, pilot, "lap correction", toInvalidate.Count, toAdd.Count);
+            return true;
+        }
+
+        // Adds manual lap-line crossings to ANY race of the open event — unlike
+        // AddLap/AddManualLap, which only act on the current race — then rebuilds
+        // the pilot's laps, results and lap records. Idempotent: a valid lap end
+        // already within 250 ms of a requested time is left alone. Returns the
+        // detections actually created.
+        public List<Detection> AddLapsToRace(Race race, Pilot pilot, IEnumerable<DateTime> times)
+        {
+            List<Detection> created = new List<Detection>();
+            Channel channel = race.GetChannel(pilot);
+            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
+            {
+                foreach (DateTime time in times)
+                {
+                    bool already = race.GetValidDetections(pilot).Any(x => x.IsLapEnd && Math.Abs((x.Time - time).TotalMilliseconds) < 250);
+                    if (already)
+                        continue;
+
+                    Detection d = new Detection(TimingSystemType.Manual, 0, pilot, channel, time, 0, true, 0);
+                    race.RecordLap(db, d);
+                    created.Add(d);
+                }
+                race.ReCalculateLaps(db, pilot);
+                db.Update(race);
+            }
+            OnLapsRecalculated?.Invoke(race);
+            RefreshPilotRecords(race, pilot);
+            return created;
+        }
+
+        // After laps change outside the live timing path (an edit to a finished
+        // race), the pilot's lap and speed records must be rebuilt or the "best
+        // lap" shown in the UI and exports keeps the old value. Results are
+        // already rebuilt by ResultManager's OnLapsRecalculated handler.
+        public void RefreshPilotRecords(Race race, Pilot pilot)
+        {
+            if (pilot == null)
+                return;
+
+            EventManager.LapRecordManager.ClearPilot(pilot);
+            EventManager.LapRecordManager.UpdatePilot(pilot);
+            EventManager.SpeedRecordManager.UpdatePilot(pilot);
         }
 
         public Race GetPreviousRace(Pilot pilot, Race race)
@@ -2330,7 +2501,7 @@ namespace RaceLib
             }
         }
 
-        public bool SetPilot(Race race, Channel channel, Pilot toAdd)
+        public bool SetPilot(Race race, Channel channel, Pilot toAdd, bool revalidateLaps = true)
         {
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
             {
@@ -2341,20 +2512,54 @@ namespace RaceLib
                         Lap[] laps = race.GetLaps(l => l.Detection.Channel == channel);
                         foreach (Lap lap in laps)
                         {
-                            lap.Detection.Valid = true;
+                            if (revalidateLaps)
+                            {
+                                lap.Detection.Valid = true;
+                            }
                             lap.Detection.Pilot = toAdd;
                         }
+                        db.Update(race);
 
                         EventManager.LapRecordManager.ClearPilot(toAdd);
                         EventManager.LapRecordManager.UpdatePilot(toAdd);
                         EventManager.SpeedRecordManager.UpdatePilot(toAdd);
                         EventManager.ResultManager.SaveResults(race);
                     }
+                    OnRacePilotsSet?.Invoke(race);
                     return true;
                 }
                 return false;
             }
         }
+
+        // Replaces a pilot in a race on the same channel. If the race has ended, their laps go to the new pilot.
+        public bool ChangePilot(Race race, Pilot oldPilot, Pilot newPilot)
+        {
+            Logger.RaceLog.LogCall(this, race, oldPilot, newPilot);
+
+            Channel channel = race.GetChannel(oldPilot);
+            if (channel == null || race.Pilots.Contains(newPilot))
+                return false;
+
+            // Remove without invalidating the laps, so any lap validity changes (marshalling etc) are kept
+            using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
+            {
+                if (race.RemovePilot(db, oldPilot, true) == null)
+                    return false;
+            }
+
+            if (!SetPilot(race, channel, newPilot, false))
+                return false;
+
+            if (race.Ended)
+            {
+                EventManager.LapRecordManager.ClearPilot(oldPilot);
+                EventManager.LapRecordManager.UpdatePilot(oldPilot);
+                EventManager.SpeedRecordManager.UpdatePilot(oldPilot);
+            }
+            return true;
+        }
+
         public PilotChannel RemovePilot(Race race, Pilot pilot, bool force = false)
         {
             using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
@@ -2367,12 +2572,14 @@ namespace RaceLib
                     {
                         lap.Detection.Valid = false;
                     }
+                    db.Update(race);
 
                     EventManager.LapRecordManager.ClearPilot(pilot);
                     EventManager.LapRecordManager.UpdatePilot(pilot);
                     EventManager.SpeedRecordManager.UpdatePilot(pilot);
                     EventManager.ResultManager.SaveResults(race);
                 }
+                OnRacePilotsSet?.Invoke(race);
                 return result;
             }
         }
@@ -2413,25 +2620,31 @@ namespace RaceLib
                     Logger.RaceLog.Log(this, "Mismatch on Pilot ID but override with name, sent ID: " + marshalData.PilotID + " matched name ID: " + pilotChannel.Pilot.ID);
                 }
 
-                Lap[] laps = race.GetLaps(l => l.Pilot == pilotChannel.Pilot).ToArray();
+                // Both sides send every lap, deleted ones included, so the two lists pair up by
+                // index once both are in time order. Our own corrections echo back unchanged.
+                Lap[] laps = race.GetLaps(l => l.Pilot == pilotChannel.Pilot).OrderBy(l => l.End).ToArray();
+                MarshalLap[] marshalLaps = marshalData.Laps.OrderBy(ml => ml.RaceTime).ToArray();
 
                 DateTime start = race.Start;
 
                 int lapNumber = 0;
-                for (;lapNumber < laps.Length; lapNumber++)
+                for (; lapNumber < laps.Length; lapNumber++)
                 {
                     Lap lap = laps[lapNumber];
 
-                    MarshalLap marshalLap = marshalData.Laps.FirstOrDefault(ml => ml.LapNumber == lapNumber);
+                    MarshalLap marshalLap = lapNumber < marshalLaps.Length ? marshalLaps[lapNumber] : null;
                     if (marshalLap == null || !marshalLap.Valid)
                     {
                         DisqualifyLap(lap, Detection.ValidityTypes.Marshall);
+                        continue;
                     }
-                    else
+
+                    // RH round trips times as float milliseconds, so ignore sub-ms differences.
+                    if ((lap.EndRaceTime - marshalLap.RaceTime).Duration() >= TimeSpan.FromMilliseconds(1))
                     {
                         lap.End = start + marshalLap.RaceTime;
+                        lap.Detection.Time = lap.End;
                         lap.UpdateLength();
-                        SetLapValidity(lap, true, Detection.ValidityTypes.Marshall);
 
                         using (IDatabase db = DatabaseFactory.Open(EventManager.EventId))
                         {
@@ -2440,15 +2653,16 @@ namespace RaceLib
                             db.Update(lap.Detection);
                         }
                     }
+
+                    SetLapValidity(lap, true, Detection.ValidityTypes.Marshall);
                 }
 
-                for (;lapNumber < marshalData.Laps.Length; lapNumber++)
+                for (; lapNumber < marshalLaps.Length; lapNumber++)
                 {
-                    MarshalLap marshalLap = marshalData.Laps[lapNumber];
+                    MarshalLap marshalLap = marshalLaps[lapNumber];
                     if (marshalLap.Valid)
                     {
-                        DateTime lapEnd = start + marshalLap.RaceTime;
-                        AddManualLapWithRace(race, pilotChannel.Pilot, lapEnd, lapNumber);
+                        AddManualLapWithRace(race, pilotChannel.Pilot, start + marshalLap.RaceTime, lapNumber);
                     }
                 }
 

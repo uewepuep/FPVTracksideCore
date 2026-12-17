@@ -27,6 +27,7 @@ namespace Composition.Input
         [Category("Live Video")]
         public ShortcutKey HideLaps { get; set; }
         [Category("Live Video")] 
+        [DisplayName("Reorder Channels Now")]
         public ShortcutKey ReOrderChannelsNow { get; set; }
 
         [Category("Live Video")]
@@ -49,13 +50,39 @@ namespace Composition.Input
         [Category("Live Video")]
         public ShortcutKey ShowWorm { get; set; }
 
+        [Category("Tabs")]
+        public ShortcutKey ShowRounds { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowLive { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowReplay { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowLapRecords { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowLapCount { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowPoints { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowPhotoBooth { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowTrack { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowChannelList { get; set; }
+        [Category("Tabs")]
+        [DisplayName("Show RSSI Analyser")]
+        public ShortcutKey ShowRSSIAnalyser { get; set; }
+        [Category("Tabs")]
+        public ShortcutKey ShowPatreons { get; set; }
+
         [Category("Race Control")]
+        [DisplayName("Start / Stop Race")]
         public ShortcutKey StartStopRace { get; set; }
         [Category("Race Control")]
         public ShortcutKey ResumeRace { get; set; }
         [Category("Race Control")]
         public ShortcutKey NextRace { get; set; }
         [Category("Race Control")]
+        [DisplayName("Previous Race")]
         public ShortcutKey PrevRace { get; set; }
         [Category("Race Control")]
         public ShortcutKey ClearRace { get; set; }
@@ -165,32 +192,45 @@ namespace Composition.Input
 
 
         [Category("Replay")]
+        [DisplayName("Replay Play / Stop")]
         public ShortcutKey ReplayPlayStop { get; set; }
         [Category("Replay")]
+        [DisplayName("Replay Previous Frame")]
         public ShortcutKey ReplayPrevFrame { get; set; }
         [Category("Replay")]
         public ShortcutKey ReplayNextFrame { get; set; }
 
         [Category("Replay")]
+        [DisplayName("Replay Plus 5 Seconds")]
         public ShortcutKey ReplayPlus5Seconds { get; set; }
         [Category("Replay")]
+        [DisplayName("Replay Minus 5 Seconds")]
         public ShortcutKey ReplayMinus5Seconds { get; set; }
+
+        // Mouse wheel scrubs the replay; holding Shift steps one frame per notch instead.
+        [Category("Replay")]
+        [DisplayName("Mouse Wheel Scrubbing (Shift = one frame)")]
+        public bool ReplayMouseWheelScrub { get; set; }
 
 
         [Category("Sound")]
         public ShortcutKey StopSound { get; set; }
 
         [Category("Sound")]
+        [DisplayName("Enable WAV Audio")]
         public ShortcutKey EnableWAVAudio { get; set; }
 
         [Category("Sound")]
+        [DisplayName("Disable WAV Audio")]
         public ShortcutKey DisableWAVAudio { get; set; }
 
 
         [Category("Sound")]
+        [DisplayName("Enable TTS Audio")]
         public ShortcutKey EnableTTSAudio { get; set; }
 
         [Category("Sound")]
+        [DisplayName("Disable TTS Audio")]
         public ShortcutKey DisableTTSAudio { get; set; }
 
 
@@ -225,17 +265,21 @@ namespace Composition.Input
 
 
         [Category("OBS Remote")]
+        [DisplayName("OBS Pause Notifications")]
         public ShortcutKey OBSPauseNotifications { get; set; }
         [Category("OBS Remote")]
+        [DisplayName("OBS Resume Notifications")]
         public ShortcutKey OBSResumeNotifications { get; set; }
 
         [Category("Global / Unfocused")]
+        [DisplayName("Global Start / Stop Race")]
         public ShortcutKey GlobalStartStopRace { get; set; }
 
         [Category("Global / Unfocused")]
         public ShortcutKey GlobalNextRace { get; set; }
 
         [Category("Global / Unfocused")]
+        [DisplayName("Global Previous Race")]
         public ShortcutKey GlobalPrevRace { get; set; }
 
         [Category("Global / Unfocused")]
@@ -271,12 +315,26 @@ namespace Composition.Input
             SceneCommentators = new ShortcutKey(Keys.F5);
             SceneEventStatus = new ShortcutKey(Keys.F6);
 
+            ShowRounds = new ShortcutKey(Keys.R, true, true);
+            ShowLive = new ShortcutKey(Keys.V, true, true);
+            ShowReplay = new ShortcutKey(Keys.Y, true, true);
+            ShowLapRecords = new ShortcutKey(Keys.L, true, true);
+            ShowLapCount = new ShortcutKey(Keys.C, true, true);
+            ShowPoints = new ShortcutKey(Keys.P, true, true);
+            ShowPhotoBooth = new ShortcutKey(Keys.B, true, true);
+            ShowTrack = new ShortcutKey(Keys.K, true, true);
+            ShowChannelList = new ShortcutKey(Keys.N, true, true);
+            ShowRSSIAnalyser = new ShortcutKey(Keys.S, true, true);
+            ShowPatreons = new ShortcutKey(Keys.E, true, true);
+
             ReplayPlayStop = new ShortcutKey(Keys.Space);
             ReplayNextFrame = new ShortcutKey(Keys.Right);
             ReplayPrevFrame = new ShortcutKey(Keys.Left);
 
-            ReplayPlus5Seconds = new ShortcutKey(Keys.Right, false, true); // Shift+Right
-            ReplayMinus5Seconds = new ShortcutKey(Keys.Left, false, true); // Shift+Left
+            ReplayPlus5Seconds = new ShortcutKey(Keys.Right, false, true); // Alt+Right
+            ReplayMinus5Seconds = new ShortcutKey(Keys.Left, false, true); // Alt+Left
+
+            ReplayMouseWheelScrub = false;
 
             AddLapChannelGroup1 = new ShortcutKey(Keys.D1, false, true);
             AddLapChannelGroup2 = new ShortcutKey(Keys.D2, false, true);

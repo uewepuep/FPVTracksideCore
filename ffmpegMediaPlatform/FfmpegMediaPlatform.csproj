@@ -5,7 +5,6 @@
     <TargetFrameworks>net9.0;net9.0-windows</TargetFrameworks>
     <Configurations>Debug;Release</Configurations>
     <Platforms>x64;AnyCPU</Platforms>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
   </PropertyGroup>
 
@@ -21,9 +20,17 @@
     <ProjectReference Include="..\Tools\Tools.csproj" />
   </ItemGroup>
 
+  <!-- Native FFmpeg libs only flow to the platform that can load them. These items
+       are transitive: every consumer's output gets whatever this project includes,
+       so unconditional copies ship ~380MB of foreign-platform libs into every app.
+       Conditions are evaluated per build machine: NETCoreSdkPortableRuntimeIdentifier
+       is the SDK host RID (osx-*, linux-*), and the Windows libs ride the
+       net9.0-windows TFM that only the Windows apps reference. Mac builds therefore
+       have to run on a Mac, which CI already does. -->
+
   <!-- Native FFmpeg libraries for macOS -->
-  <ItemGroup>
-    <!-- Always copy macOS libraries for all macOS builds (ARM64 compatible) -->
+  <ItemGroup Condition="$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').StartsWith('osx'))">
+    <!-- ARM64 compatible -->
     <None Include="ffmpeg-libs\macos\*.dylib">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>ffmpeg-libs\macos\%(Filename)%(Extension)</Link>
@@ -31,8 +38,7 @@
   </ItemGroup>
 
   <!-- Native FFmpeg libraries for Windows -->
-  <ItemGroup>
-    <!-- Always copy Windows libraries when building for Windows target framework -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net9.0-windows'">
     <None Include="ffmpeg-libs\windows\*.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>ffmpeg-libs\windows\%(Filename)%(Extension)</Link>
@@ -40,7 +46,7 @@
   </ItemGroup>
 
   <!-- Native FFmpeg libraries for Linux (LGPL build, matches FFmpeg.AutoGen's pinned ABI) -->
-  <ItemGroup>
+  <ItemGroup Condition="$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').StartsWith('linux'))">
     <None Include="ffmpeg-libs\linux\*.so*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>ffmpeg-libs\linux\%(Filename)%(Extension)</Link>

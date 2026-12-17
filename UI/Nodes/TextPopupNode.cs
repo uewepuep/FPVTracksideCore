@@ -146,7 +146,8 @@ namespace Composition.Nodes
                     }
                     catch
                     {
-                        timeSpan = TimeSpan.MaxValue;
+                        GetLayer<PopupLayer>().PopupMessage("Invalid lap time");
+                        return;
                     }
 
                     addLapCallback(pilot, timeSpan);

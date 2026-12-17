@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FPVTrackside API</title>
+<link rel="stylesheet" href="console/console.css">
+<script>
+  // Theme before first paint: a saved choice wins, else the OS setting.
+  try { var t = localStorage.getItem('fpvapi.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<header class="top">
+  <button class="icon-btn menu-btn" id="menuBtn" aria-label="Show endpoints" aria-controls="side" aria-expanded="false">☰</button>
+  <a class="brand" href="#/"><span class="brand-mark">⏱</span> FPVTrackside <b>API</b></a>
+  <div class="status" id="status">
+    <span class="pill" id="eventPill">Connecting…</span>
+    <span class="pill" id="racePill" hidden></span>
+    <span class="pill" id="writePill" hidden></span>
+  </div>
+  <div class="top-actions">
+    <button class="btn ghost" id="tokenBtn" title="Sign in, or use an API key, to make changes">🔑 <span class="tok-label">Sign in</span></button>
+    <button class="icon-btn" id="themeBtn" title="Light / dark" aria-label="Toggle light or dark theme">◐</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side" id="side">
+    <div class="search">
+      <input id="search" type="search" placeholder="Search endpoints  ( / )" autocomplete="off" aria-label="Search endpoints">
+    </div>
+    <nav id="nav" aria-label="Endpoints"></nav>
+  </aside>
+  <main id="main" tabindex="-1"><div class="loading">Loading the API description…</div></main>
+</div>
+
+<dialog id="tokenDialog">
+  <form method="dialog" class="dialog">
+    <h3>Sign in</h3>
+    <p id="whoami" class="muted"></p>
+    <p>Reading works without signing in. Making <b>changes</b> needs a web user (set up on the
+      <a href="/seeder/users" target="_blank">Users page</a>) or one of their API keys. On the FPVTrackside
+      machine itself you are usually Admin already.</p>
+    <input id="loginName" type="text" autocomplete="username" placeholder="name">
+    <input id="loginPassword" type="password" autocomplete="current-password" placeholder="password">
+    <p id="loginError" class="err" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button class="btn" type="button" id="loginBtn">Sign in</button>
+    </div>
+    <h3>Or use an API key</h3>
+    <p>For a key made on the Users page, or the <code>FPV_API_TOKEN</code> environment variable. Kept in
+      this browser only and sent as <code>Authorization: Bearer …</code>.</p>
+    <input id="tokenInput" type="password" autocomplete="off" placeholder="paste the key">
+    <label class="check"><input type="checkbox" id="tokenShow"> Show</label>
+    <div class="dialog-actions">
+      <button class="btn ghost" value="clear" id="tokenClear">Sign out / clear</button>
+      <button class="btn" value="save" id="tokenSave">Use this key</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="console/console.js"></script>
+</body>
+</html>

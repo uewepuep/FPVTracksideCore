@@ -1,6 +1,7 @@
 ﻿using ImageServer;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -109,13 +110,13 @@ namespace FfmpegMediaPlatform
                     if (fpsMatches.Count >= 2)
                     {
                         // New format with min and max fps (e.g., "min s=1920x1080 fps=25 max s=1920x1080 fps=60.0002")
-                        float.TryParse(fpsMatches[0].Groups[1].Value, out minFps);
-                        float.TryParse(fpsMatches[1].Groups[1].Value, out maxFps);
+                        float.TryParse(fpsMatches[0].Groups[1].Value, CultureInfo.InvariantCulture, out minFps);
+                        float.TryParse(fpsMatches[1].Groups[1].Value, CultureInfo.InvariantCulture, out maxFps);
                     }
                     else if (fpsMatches.Count == 1)
                     {
                         // Old format or single fps value - try both new regex and old method for compatibility
-                        if (float.TryParse(fpsMatches[0].Groups[1].Value, out minFps))
+                        if (float.TryParse(fpsMatches[0].Groups[1].Value, CultureInfo.InvariantCulture, out minFps))
                         {
                             maxFps = minFps; // Single fps value, min and max are the same
                         }
@@ -123,7 +124,7 @@ namespace FfmpegMediaPlatform
                         {
                             // Fallback to original parsing method for backward compatibility
                             string fps = ffmpegMediaFramework.GetValue(format, "fps");
-                            if (float.TryParse(fps, out minFps))
+                            if (float.TryParse(fps, CultureInfo.InvariantCulture, out minFps))
                             {
                                 maxFps = minFps;
                             }
@@ -133,7 +134,7 @@ namespace FfmpegMediaPlatform
                     {
                         // Fallback to original parsing method for backward compatibility
                         string fps = ffmpegMediaFramework.GetValue(format, "fps");
-                        if (float.TryParse(fps, out minFps))
+                        if (float.TryParse(fps, CultureInfo.InvariantCulture, out minFps))
                         {
                             maxFps = minFps;
                         }
@@ -210,6 +211,8 @@ namespace FfmpegMediaPlatform
         {
             string name = VideoConfig.ffmpegId;
             string format = VideoConfig.VideoMode.Format;
+            // FFmpeg expects a decimal point regardless of the system locale
+            string frameRate = VideoConfig.VideoMode.FrameRate.ToString(CultureInfo.InvariantCulture);
             string ffmpegArgs;
 
             // Build format-specific input arguments
@@ -244,7 +247,7 @@ namespace FfmpegMediaPlatform
                 // Use hardware-accelerated H.264 encoding for Windows (try NVENC first, fallback to software)
                 ffmpegArgs = $"-f dshow " +
                                 $"-rtbufsize 2048M " +
-                                $"-framerate {VideoConfig.VideoMode.FrameRate} " +
+                                $"-framerate {frameRate} " +
                                 $"-video_size {VideoConfig.VideoMode.Width}x{VideoConfig.VideoMode.Height} " +
                                 $"{inputFormatArgs}" +
                                 $"-i video=\"{name}\" " +
@@ -296,7 +299,7 @@ namespace FfmpegMediaPlatform
 
                 ffmpegArgs = $"-f dshow " +
                                 $"{hwaccelArgs}" +
-                                $"-framerate {VideoConfig.VideoMode.FrameRate} " +
+                                $"-framerate {frameRate} " +
                                 $"-video_size {VideoConfig.VideoMode.Width}x{VideoConfig.VideoMode.Height} " +
                                 $"{inputFormatArgs}" +
                                 $"{decoderCodec}" +

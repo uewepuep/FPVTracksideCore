@@ -232,6 +232,8 @@ namespace Tools
         {
             Never,
             Always,
+
+            // When the source file is newer. The copy is given the source's time, so a later, newer source replaces it.
             IfNewer
         }
 
@@ -264,17 +266,8 @@ namespace Tools
                         break;
 
                     case Overwrite.IfNewer:
-                        FileInfo newFile = new FileInfo(targetFilePath);
-
-                        if (newFile.Exists)
-                        {
-                            delete = copy = newFile.LastWriteTime > file.LastWriteTime;
-                        }
-                        else
-                        {
-                            copy = true;
-                        }
-
+                        copy = !File.Exists(targetFilePath) || file.LastWriteTimeUtc > File.GetLastWriteTimeUtc(targetFilePath);
+                        delete = copy;
                         break;
                 }
 
@@ -286,6 +279,11 @@ namespace Tools
                 if (copy)
                 {
                     file.CopyTo(targetFilePath);
+
+                    if (overwrite == Overwrite.IfNewer)
+                    {
+                        File.SetLastWriteTimeUtc(targetFilePath, file.LastWriteTimeUtc);
+                    }
                 }
             }
 

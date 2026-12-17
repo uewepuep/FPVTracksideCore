@@ -222,7 +222,9 @@ namespace UI.Nodes.Rounds
             string path = Path.GetFullPath(Path.Combine(IOTools.WorkingDirectory.FullName, "scripts", Stage.ScriptFormatFilename));
             try
             {
-                Process.Start(new ProcessStartInfo { FileName = "code", Arguments = path, UseShellExecute = true });
+                ProcessStartInfo startInfo = new ProcessStartInfo("code") { UseShellExecute = true };
+                startInfo.ArgumentList.Add(path);
+                Process.Start(startInfo);
             }
             catch (Exception ex)
             {

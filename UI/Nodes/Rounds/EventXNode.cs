@@ -183,7 +183,7 @@ namespace UI.Nodes.Rounds
                         foreach (var external in EventManager.ExternalRaceProviders)
                         {
                             var t = external;
-                            rootMenu.AddItem("Add " + external.Name, () => { t.TriggerCreateRaces(Round); });
+                            rootMenu.AddItem(Translator.Format("Menu.AddFromProvider", "Add {0}", external.Name), () => { t.TriggerCreateRaces(Round); });
                         }
                     }
                 }
@@ -210,7 +210,7 @@ namespace UI.Nodes.Rounds
                     foreach (var external in EventManager.ExternalRaceProviders)
                     {
                         var t = external;
-                        rootMenu.AddItem("Add " + external.Name, () => { t.TriggerCreateRaces(Round); });
+                        rootMenu.AddItem(Translator.Format("Menu.AddFromProvider", "Add {0}", external.Name), () => { t.TriggerCreateRaces(Round); });
                     }
                 }
             }
@@ -237,32 +237,44 @@ namespace UI.Nodes.Rounds
 
         protected void AddFormatMenu(MouseMenu menu, IEnumerable<Pilot> orderedPilots)
         {
+            AddBuiltInFormats(menu, orderedPilots);
+            menu.AddBlank();
+
+            AddScriptFormats(menu.AddSubmenu("From Scripts"), orderedPilots);
+            AddSheetFormats(menu.AddSubmenu("From Spreadsheet"), orderedPilots);
+
+            menu.AddItem("Search Formats...", () => ShowFormatSelector(orderedPilots));
+        }
+
+        protected void AddBuiltInFormats(MouseMenu menu, IEnumerable<Pilot> orderedPilots)
+        {
+            menu.AddItem("Empty Stage", () => { EmptyStage(); });
+
             foreach (StageTypes stageType in Enum.GetValues<StageTypes>().Except([StageTypes.Default]))
             {
                 string name = stageType.ToString().CamelCaseToHuman();
                 StageTypes local = stageType;
                 menu.AddItem(name, () => { AddStageTypeStage(Round, local, orderedPilots, null); });
             }
-            menu.AddBlank();
+        }
 
-            MouseMenu scripts = menu.AddSubmenu("From Scripts");
+        protected void AddScriptFormats(MouseMenu menu, IEnumerable<Pilot> orderedPilots)
+        {
             foreach (LuaFormatManager.ScriptFile script in EventManager.RoundManager.LuaFormatManager.GetScriptFiles())
             {
                 LuaFormatManager.ScriptFile script2 = script;
-                scripts.AddItem(script.Name, () => { ScriptFormat(script2, orderedPilots); });
+                menu.AddItem(script.Name, () => { ScriptFormat(script2, orderedPilots); });
             }
+        }
 
-            MouseMenu sheets = menu.AddSubmenu("From Spreadsheet");
-            if (EventManager.RoundManager.SheetFormatManager.Sheets.Any())
+        protected void AddSheetFormats(MouseMenu menu, IEnumerable<Pilot> orderedPilots)
+        {
+            foreach (SheetFormatManager.SheetFile sheet in EventManager.RoundManager.SheetFormatManager.Sheets)
             {
-                foreach (SheetFormatManager.SheetFile sheet in EventManager.RoundManager.SheetFormatManager.Sheets)
-                {
-                    string name = sheet.Name + " (" + sheet.Pilots + " pilots)";
-                    SheetFormatManager.SheetFile sheet2 = sheet;
-                    sheets.AddItem(name, () => { SheetFormat(sheet2, orderedPilots); });
-                }
+                string name = sheet.Name + " (" + sheet.Pilots + " pilots)";
+                SheetFormatManager.SheetFile sheet2 = sheet;
+                menu.AddItem(name, () => { SheetFormat(sheet2, orderedPilots); });
             }
-            menu.AddItem("Search Formats...", () => ShowFormatSelector(orderedPilots));
         }
 
         protected void ShowFormatSelector(IEnumerable<Pilot> orderedPilots)
@@ -282,7 +294,7 @@ namespace UI.Nodes.Rounds
 
                 if (stage.GeneratesRounds)
                 {
-                    addRound.AddItem("Continue " + stage.Name, ContinueStageRound);
+                    addRound.AddItem(Translator.Format("Menu.ContinueStage", "Continue {0}", stage.Name), ContinueStageRound);
                     addRound.AddBlank();
                 }
             }
@@ -325,6 +337,19 @@ namespace UI.Nodes.Rounds
             });
         }
 
+        private void EmptyStage()
+        {
+            LoadingLayer ll = GetLayer<LoadingLayer>();
+            ll.WorkQueue.Enqueue("Generating", () =>
+            {
+                // No pilots, so the stage's round is created without any races to fill by hand.
+                AddStage?.Invoke(Round, StageTypes.Default, new Pilot[0], (stage) =>
+                {
+                    stage.AutoName(EventManager.RoundManager);
+                });
+            });
+        }
+
         private void SheetFormat(SheetFormatManager.SheetFile sheet, IEnumerable<Pilot> orderedPilots)
         {
             LoadingLayer ll = GetLayer<LoadingLayer>();
@@ -334,7 +359,7 @@ namespace UI.Nodes.Rounds
                 {
                     stage.Name = sheet.Name;
                     stage.SheetFormatFilename = sheet.FileInfo.Name;
-                    EventManager.RoundManager.SheetFormatManager.LoadSheet(stage, orderedPilots.ToArray(), true);
+                    EventManager.RoundManager.SheetFormatManager.LoadSheet(stage, orderedPilots.ToArray(), true, Round);
                 });
             });
         }

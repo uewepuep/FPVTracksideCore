@@ -1,0 +1,19 @@
+{
+  "name": "fpvtrackside-seeder",
+  "private": true,
+  "type": "module",
+  "description": "Seeder, FPVTrackside's stage runner (Nuxt UI). `npm run generate` writes static files to ../Webb/Seeder/UI, which Webb embeds and serves at /seeder.",
+  "scripts": {
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.142",
+    "@iconify-json/mdi": "^1.2.3",
+    "@nuxt/ui": "^4.11.3",
+    "nuxt": "^4.6.1",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2"
+  }
+}

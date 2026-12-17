@@ -163,7 +163,7 @@ namespace UI.Video
                     foreach (FrameWork toInstall in needInstall)
                     {
                         FrameWork local = toInstall;
-                        install.AddItem("Install " + local, () => { Install(local); });
+                        install.AddItem(Translator.Format("Menu.InstallFramework", "Install {0}", local), () => { Install(local); });
                     }
                 }
 
@@ -174,10 +174,18 @@ namespace UI.Video
         private void Install(FrameWork f)
         {
             PopupLayer pl = GetLayer<PopupLayer>();
-            pl.PopupConfirmation("This will attempt to install " + f + ". You may need to accept T&C's in the console window that will appear.", () => 
-            { 
-                VideoManager.Install(f);
-                pl.PopupMessage("Please restart FPVTrackside for the installation of " + f + " to take effect.");
+            pl.PopupConfirmation("This will attempt to install " + f + ". You may need to accept T&C's in the console window that will appear.", () =>
+            {
+                try
+                {
+                    VideoManager.Install(f);
+                    pl.PopupMessage("Please restart FPVTrackside for the installation of " + f + " to take effect.");
+                }
+                catch (Exception ex)
+                {
+                    Tools.Logger.UI.LogException(this, ex);
+                    pl.PopupMessage("Failed to install " + f + ": " + ex.Message);
+                }
             });
         }
 
@@ -231,7 +239,11 @@ namespace UI.Video
             TextPopupNode tn = new TextPopupNode("RTSP Stream", "URL", "");
             tn.OnOK += (url) =>
             {
-                Uri uri = new Uri(url);
+                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
+                {
+                    GetLayer<PopupLayer>().PopupMessage("Invalid URL: " + url);
+                    return;
+                }
                 VideoConfig vs = new VideoConfig();
                 vs.DeviceName = uri.Host;
                 vs.URL = uri.AbsoluteUri;
@@ -852,7 +864,7 @@ namespace UI.Video
                 if (split == Splits.Custom || split == Splits.SingleChannel)
                     continue;
 
-                splitMenu.AddItem("Split " + split.ToHumanString(), () =>
+                splitMenu.AddItem(Translator.Format("Menu.SplitInto", "Split {0}", Translator.Get("Splits." + split, split.ToHumanString())), () =>
                 {
                     Split(channelVideoInfo, split);
                 });
@@ -873,7 +885,7 @@ namespace UI.Video
                 Channel channel = eventChannels.GetOthersInChannelGroup(c).FirstOrDefault();
                 if (channel != null)
                 {
-                    mouseMenu.AddItem("Duplicate to " + channel.UIDisplayName, () => { Duplicate(channelVideoInfo, channel); });
+                    mouseMenu.AddItem(Translator.Format("Menu.DuplicateToChannel", "Duplicate to {0}", channel.UIDisplayName), () => { Duplicate(channelVideoInfo, channel); });
                 }
             }
 

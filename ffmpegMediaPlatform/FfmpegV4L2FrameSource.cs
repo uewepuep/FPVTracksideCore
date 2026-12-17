@@ -2,6 +2,7 @@ using ImageServer;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -138,6 +139,8 @@ namespace FfmpegMediaPlatform
         {
             string name = VideoConfig.ffmpegId;
             string format = VideoConfig.VideoMode?.Format ?? "yuyv422";
+            // FFmpeg expects a decimal point regardless of the system locale
+            string frameRate = VideoConfig.VideoMode.FrameRate.ToString(CultureInfo.InvariantCulture);
 
             List<string> filters = new List<string>();
             if (VideoConfig.Flipped)
@@ -153,7 +156,7 @@ namespace FfmpegMediaPlatform
                 string recordingPath = Path.GetFullPath(recordingFilename);
 
                 ffmpegArgs = $"-f v4l2 " +
-                             $"-framerate {VideoConfig.VideoMode.FrameRate} " +
+                             $"-framerate {frameRate} " +
                              $"-video_size {VideoConfig.VideoMode.Width}x{VideoConfig.VideoMode.Height} " +
                              $"-input_format {format} " +
                              $"-i \"{name}\" " +
@@ -172,7 +175,7 @@ namespace FfmpegMediaPlatform
             else
             {
                 ffmpegArgs = $"-f v4l2 " +
-                             $"-framerate {VideoConfig.VideoMode.FrameRate} " +
+                             $"-framerate {frameRate} " +
                              $"-video_size {VideoConfig.VideoMode.Width}x{VideoConfig.VideoMode.Height} " +
                              $"-input_format {format} " +
                              $"-i \"{name}\" " +
