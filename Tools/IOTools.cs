@@ -212,11 +212,7 @@ namespace Tools
 
                     if (file.Extension.ToLower() == ".xml")
                     {
-                        XmlSerializer serializer = GetXmlSerializer<T>();
-                        using (TextWriter writer = new StreamWriter(file.FullName))
-                        {
-                            serializer.Serialize(writer, items);
-                        }
+                        File.WriteAllBytes(file.FullName, SerializeXml(items));
                     }
                     break;
                 }
@@ -225,6 +221,44 @@ namespace Tools
                     Logger.Input.LogException("IOToolsWrite", e);
                     Thread.Sleep(1000);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Same as Write, but leaves an xml file alone when its contents wouldn't change.
+        /// </summary>
+        public static void WriteIfChanged<T>(string directory, string filename, params T[] items) where T : new()
+        {
+            FileInfo file = new FileInfo(Path.Combine(WorkingDirectory.FullName, directory, filename));
+
+            if (file.Exists && file.Extension.ToLower() == ".xml")
+            {
+                try
+                {
+                    if (SerializeXml(items).SequenceEqual(File.ReadAllBytes(file.FullName)))
+                    {
+                        return;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Logger.Input.LogException("IOToolsWriteIfChanged", e);
+                }
+            }
+
+            Write(directory, filename, items);
+        }
+
+        private static byte[] SerializeXml<T>(T[] items)
+        {
+            XmlSerializer serializer = GetXmlSerializer<T>();
+            using (MemoryStream stream = new MemoryStream())
+            {
+                using (StreamWriter writer = new StreamWriter(stream))
+                {
+                    serializer.Serialize(writer, items);
+                }
+                return stream.ToArray();
             }
         }
 

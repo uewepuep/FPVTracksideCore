@@ -151,7 +151,8 @@ namespace UI
                     themes = new List<Theme>();
                     if (themesDir != null && graphicsDeviceRef != null)
                     {
-                        themes.AddRange(LoadAll(themesDir, graphicsDeviceRef));
+                        // Use Current itself rather than a second copy of it, so the editor can select it.
+                        themes.AddRange(LoadAll(themesDir, graphicsDeviceRef, Current));
                     }
                 }
                 return themes;
@@ -176,6 +177,9 @@ namespace UI
                     theme.Directory = directory;
                     theme.Upgrade();
                     theme.Repair();
+
+                    // Saves upgrades and new properties into the file for hand editing.
+                    IOTools.WriteIfChanged(directory.FullName, themeFile.Name, theme);
                     return theme;
                 }
                 catch
@@ -191,6 +195,9 @@ namespace UI
                     Theme2 theme2 = IOTools.Read<Theme2>(directory.FullName, theme2File.Name, ThemeXmlReplacements).FirstOrDefault();
                     theme2.Name = directory.Name;
                     theme2.Directory = directory;
+
+                    // Saves new properties into the file for hand editing.
+                    IOTools.WriteIfChanged(directory.FullName, theme2File.Name, theme2);
                     return theme2.ToTheme(graphicsDevice, new Theme());
                 }
                 catch
@@ -201,58 +208,71 @@ namespace UI
             return null;
         }
 
-        private static IEnumerable<Theme> LoadAll(DirectoryInfo directoryInfo, GraphicsDevice graphicsDevice)
+        private static IEnumerable<Theme> LoadAll(DirectoryInfo directoryInfo, GraphicsDevice graphicsDevice, Theme alreadyLoaded = null)
         {
             foreach (DirectoryInfo directory in directoryInfo.GetDirectories("*"))
             {
+                if (alreadyLoaded != null && alreadyLoaded.Name == directory.Name)
+                {
+                    yield return alreadyLoaded;
+                    continue;
+                }
+
                 Theme theme = LoadFromDirectory(directory, graphicsDevice);
                 if (theme != null)
                     yield return theme;
             }
         }
 
+        private static Theme LoadByName(string name, GraphicsDevice graphicsDevice)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+
+            DirectoryInfo directory = new DirectoryInfo(Path.Combine(themesDir.FullName, name));
+            if (!directory.Exists)
+                return null;
+
+            return LoadFromDirectory(directory, graphicsDevice);
+        }
+
         public static void Initialise(GraphicsDevice gd, DirectoryInfo workingDirectory, string name)
         {
-            string targetName = ApplicationProfileSettings.Instance?.Theme ?? name;
-
-            if (Current != null && Current.Name == targetName)
-                return;
-
             themesDir = new DirectoryInfo(Path.Combine(workingDirectory.FullName, "themes"));
             graphicsDeviceRef = gd;
             themes = null;
 
+            // Always reloads from disk, so a restart picks up edits to the theme files.
+            Theme loaded = null;
             if (themesDir.Exists)
             {
-                DirectoryInfo targetDir = new DirectoryInfo(Path.Combine(themesDir.FullName, targetName));
-                if (targetDir.Exists)
+                loaded = LoadByName(ApplicationProfileSettings.Instance?.Theme, gd);
+            }
+
+            if (loaded == null)
+            {
+                loaded = Current;
+            }
+
+            if (themesDir.Exists)
+            {
+                if (loaded == null)
                 {
-                    Current = LoadFromDirectory(targetDir, gd);
+                    loaded = LoadByName(name, gd);
                 }
 
-                if (Current == null && targetName != name)
+                if (loaded == null)
                 {
-                    targetDir = new DirectoryInfo(Path.Combine(themesDir.FullName, name));
-                    if (targetDir.Exists)
-                    {
-                        Current = LoadFromDirectory(targetDir, gd);
-                    }
+                    loaded = LoadByName("FPVTrackside", gd);
                 }
 
-                if (Current == null)
+                if (loaded == null)
                 {
-                    targetDir = new DirectoryInfo(Path.Combine(themesDir.FullName, "FPVTrackside"));
-                    if (targetDir.Exists)
-                    {
-                        Current = LoadFromDirectory(targetDir, gd);
-                    }
-                }
-
-                if (Current == null)
-                {
-                    Current = LoadAll(themesDir, gd).FirstOrDefault();
+                    loaded = LoadAll(themesDir, gd).FirstOrDefault();
                 }
             }
+
+            Current = loaded;
 
             Logger.UI.LogCall(Current, "Theme.Init");
 
