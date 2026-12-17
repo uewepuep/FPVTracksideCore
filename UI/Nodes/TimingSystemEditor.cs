@@ -291,6 +291,7 @@ namespace UI.Nodes
 
             // The reference ArUco instance keeps ALL its settings editable; every other Split only
             // exposes MarkerIds because it inherits shared parameters from the reference.
+            // MarkerType is Primary only (a Split always reacts to ArUco markers), so no Split shows it.
             var arucoInstances = Objects.OfType<Timing.Aruco.ArucoTimingSettings>().ToList();
             var arucoPrimary = Timing.Aruco.ArucoRoles.Primary(arucoInstances);
             var arucoReference = Timing.Aruco.ArucoRoles.Reference(arucoInstances);
@@ -305,6 +306,9 @@ namespace UI.Nodes
                     continue;
 
                 if (lockRoleForArucoSplit && pi.Name == "Role")
+                    continue;
+
+                if (isArucoSplit && pi.Name == "MarkerType")
                     continue;
 
                 // Non-reference Split ArUco: hide all ArUco-specific properties except MarkerIds.

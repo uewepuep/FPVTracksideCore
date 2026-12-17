@@ -16,7 +16,8 @@ using UI.Nodes;
 namespace UI.Video
 {
     /// <summary>
-    /// Feeds camera frames from each <see cref="ChannelVideoNode"/> to ArUco detectors and
+    /// Feeds camera frames from each <see cref="ChannelVideoNode"/> to the marker detectors
+    /// (FGM for an FGM Primary, ArUco for every other instance) and
     /// dispatches results to all active <see cref="ArucoTimingSystem"/> instances plus the
     /// <see cref="ArucoFrameOverlay"/>.
     ///
@@ -126,6 +127,7 @@ namespace UI.Video
                         var s = sys.ArucoSettings;
                         Logger.TimingLog.Log(this, "[ArUco-Debug] Init:  - Role="
                             + (sys.Settings?.Role.ToString() ?? "null")
+                            + " MarkerType=" + (s?.MarkerType.ToString() ?? "null")
                             + " MarkerIds=" + (s?.MarkerIds ?? "null")
                             + " DetectMode=" + (s?.DetectMode.ToString() ?? "null")
                             + " MarkerThreshold=" + (s?.MarkerThreshold.ToString() ?? "null")
@@ -237,6 +239,8 @@ namespace UI.Video
                 ArucoFrameOverlay.EnsureRegistered();
                 ArucoFrameOverlay.Enabled = true;
 
+                MarkerTypes detectorTypes = MarkerTypes.None;
+
                 // Detection FPS publishing for the optional overlay readout. Recomputed every ~1s
                 // from the iteration count; the overlay reads the latest value via ArucoFrameOverlay.
                 var fpsSw = Stopwatch.StartNew();
@@ -267,7 +271,19 @@ namespace UI.Video
                         continue;
                     }
 
-                    PrepareChannels(channelNodes, channelDetectors, calibration);
+                    // A settings change can switch which detectors are needed; start the
+                    // channels over on the new set rather than leave one running for nothing.
+                    MarkerTypes types = NeededTypes(systems);
+                    if (types != detectorTypes)
+                    {
+                        foreach (var det in channelDetectors.Values)
+                            det?.Dispose();
+                        channelDetectors.Clear();
+                        detectorTypes = types;
+                        Logger.TimingLog.Log(this, "[ArUco-Debug] detectors: " + types);
+                    }
+
+                    PrepareChannels(channelNodes, channelDetectors, calibration, detectorTypes);
 
                     capturedFrames.Watch(channelNodes.Select(cvn => cvn.FrameNode.Source));
                     if (!capturedFrames.Wait(100))
@@ -343,15 +359,50 @@ namespace UI.Video
         /// across worker threads.
         /// </summary>
         private static void PrepareChannels(ChannelVideoNode[] channelNodes,
-            Dictionary<ChannelVideoNode, ChannelDetectors> channelDetectors, ArucoCalibration calibration)
+            Dictionary<ChannelVideoNode, ChannelDetectors> channelDetectors, ArucoCalibration calibration,
+            MarkerTypes types)
         {
             foreach (var cvn in channelNodes)
             {
                 if (channelDetectors.ContainsKey(cvn)) continue;
-                channelDetectors[cvn] = new ChannelDetectors(
-                    UndistortMap.Create(calibration, FrameWidth, FrameHeight),
-                    new IMarkerDetector[] { new ArucoMarkerDetector() });
+                var detectors = new List<IMarkerDetector>();
+                if ((types & MarkerTypes.Aruco) != 0)
+                    detectors.Add(new ArucoMarkerDetector());
+                if ((types & MarkerTypes.Fgm) != 0)
+                    detectors.Add(new FgmMarkerDetector());
+
+                // FGM reads the raw frame only, so without ArUco there is nothing to undistort.
+                UndistortMap undistort = (types & MarkerTypes.Aruco) != 0
+                    ? UndistortMap.Create(calibration, FrameWidth, FrameHeight)
+                    : null;
+
+                channelDetectors[cvn] = new ChannelDetectors(undistort, detectors);
             }
+        }
+
+        [Flags]
+        private enum MarkerTypes
+        {
+            None = 0,
+            Aruco = 1,
+            Fgm = 2
+        }
+
+        /// <summary>
+        /// The detectors the instances need: FGM for an FGM Primary, and ArUco only if some instance
+        /// reacts to ArUco markers (the Splits always do), so an FGM Primary alone never runs the
+        /// ArUco detector.
+        /// </summary>
+        private static MarkerTypes NeededTypes(ArucoTimingSystem[] systems)
+        {
+            MarkerTypes types = MarkerTypes.None;
+            foreach (var sys in systems)
+            {
+                var s = sys.ArucoSettings;
+                if (s == null) continue;
+                types |= s.IsFgm ? MarkerTypes.Fgm : MarkerTypes.Aruco;
+            }
+            return types;
         }
 
         /// <summary>
@@ -390,6 +441,14 @@ namespace UI.Video
                     ErrorCorrectionRate = reference?.ErrorCorrectionRate ?? 0.0,
                     HybridDistance = reference?.HybridDistanceThreshold ?? 0,
                     MinMarkerPercent = reference?.MinMarkerPercent ?? 0.0,
+                    Fgm = reference == null ? new FgmOptions() : new FgmOptions
+                    {
+                        MinSizePercent = reference.FgmMinSizePercent,
+                        Tolerance = reference.FgmTolerance,
+                        LineStep = reference.FgmLineStep,
+                        MinLines = reference.FgmMinLines,
+                        CenterPercent = reference.FgmCenterPercent,
+                    },
                 };
                 IgnoreLostSignal = reference?.IgnoreLostSignal ?? false;
                 LostSignalThreshold = reference?.LostSignalThreshold ?? 0.4;
@@ -583,14 +642,16 @@ namespace UI.Video
                 if (s == null) continue;
 
                 ArucoTimingSettings effective = reference ?? s;
-                int matching = CountMatching(detections, s.EffectiveMarkerIds, effective.MinMarkerPercent);
+                int matching = s.IsFgm
+                    ? CountFgmGates(detections)
+                    : CountMatching(detections, s.EffectiveMarkerIds, effective.MinMarkerPercent);
 
                 sys.ReportMarkerCount(cvn.Channel.Frequency, matching, captureTime,
-                    effective.MarkerThreshold, effective.FlickerLengthMs);
+                    ArucoTimingSettings.ThresholdFor(s, reference), effective.FlickerLengthMs);
             }
         }
 
-        /// <summary>Detections with one of the wanted IDs and at least the minimum area.</summary>
+        /// <summary>ArUco detections with one of the wanted IDs and at least the minimum area.</summary>
         private static int CountMatching(List<MarkerDetection> detections, IReadOnlyList<int> wantedIds, double minMarkerPercent)
         {
             double minAreaPx = (double)FrameWidth * FrameHeight * (minMarkerPercent / 100.0);
@@ -598,11 +659,27 @@ namespace UI.Video
             int matching = 0;
             foreach (var d in detections)
             {
+                if (d.Kind != MarkerKind.Aruco) continue;
                 if (!wantedIds.Contains(d.Id)) continue;
                 if (d.AreaPx < minAreaPx) continue;
                 matching++;
             }
             return matching;
+        }
+
+        /// <summary>
+        /// 1 while an FGM gate is in view, else 0. The detector applies its own size limit, so
+        /// MinMarkerPercent does not.
+        /// </summary>
+        private static int CountFgmGates(List<MarkerDetection> detections)
+        {
+            int gates = 0;
+            foreach (var d in detections)
+            {
+                if (d.Kind == MarkerKind.FgmGate)
+                    gates++;
+            }
+            return gates;
         }
     }
 }

@@ -324,22 +324,23 @@ namespace UI.Video
                         acx /= d.Corners.Length;
                         acy /= d.Corners.Length;
 
-                        Scalar color = ColorFor(d.Source, format);
+                        Scalar color = ColorFor(d, format);
 
                         if (ShowBox)
                         {
                             Cv2.Polylines(mat, new[] { pts }, true, color, thickness, LineTypes.Link8);
                         }
 
+                        string name = NameFor(d);
                         string label = null;
                         if (ShowId && ShowSizePercent)
                         {
                             double pct = detArea > 0 ? (d.AreaPx / detArea) * 100.0 : 0;
-                            label = "ID:" + d.Id + "  (" + pct.ToString("F1") + "%)";
+                            label = name + "  (" + pct.ToString("F1") + "%)";
                         }
                         else if (ShowId)
                         {
-                            label = "ID:" + d.Id;
+                            label = name;
                         }
                         else if (ShowSizePercent)
                         {
@@ -449,6 +450,18 @@ namespace UI.Video
             }
         }
 
+        /// <summary>The label a detection is drawn with: its ArUco ID, or which FGM part it is.</summary>
+        private static string NameFor(MarkerDetection d)
+        {
+            switch (d.Kind)
+            {
+                case MarkerKind.FgmLeft: return "FGM L";
+                case MarkerKind.FgmRight: return "FGM R";
+                case MarkerKind.FgmGate: return "FGM GATE";
+                default: return "ID:" + d.Id;
+            }
+        }
+
         /// <summary>
         /// Returns a Scalar whose channel order matches the buffer's <paramref name="format"/>.
         /// OpenCV treats a 4-channel Mat as generic bytes; channel 0 is the first byte in memory.
@@ -456,16 +469,26 @@ namespace UI.Video
         /// <item>SurfaceFormat.Color (RGBA): byte[0]=R</item>
         /// <item>SurfaceFormat.Bgr32 (BGRX): byte[0]=B</item>
         /// </list>
+        /// FGM detections are coloured by part: the left post yellow, the right post green, the gate blue.
+        /// ArUco markers by which frame they were found on.
         /// </summary>
-        private static Scalar ColorFor(DetectionSource source, SurfaceFormat format)
+        private static Scalar ColorFor(MarkerDetection d, SurfaceFormat format)
         {
             byte r, g, b;
-            switch (source)
+            switch (d.Kind)
             {
-                case DetectionSource.Corrected: r = 255; g = 255; b = 0; break;   // yellow
-                case DetectionSource.Both:      r = 0;   g = 255; b = 0; break;   // green
-                case DetectionSource.Original:
-                default:                         r = 0;   g = 0;   b = 255; break; // blue
+                case MarkerKind.FgmLeft:  r = 255; g = 255; b = 0; break;   // yellow
+                case MarkerKind.FgmRight: r = 0;   g = 255; b = 0; break;   // green
+                case MarkerKind.FgmGate:  r = 0;   g = 0;   b = 255; break; // blue
+                default:
+                    switch (d.Source)
+                    {
+                        case DetectionSource.Corrected: r = 255; g = 255; b = 0; break;   // yellow
+                        case DetectionSource.Both:      r = 0;   g = 255; b = 0; break;   // green
+                        case DetectionSource.Original:
+                        default:                         r = 0;   g = 0;   b = 255; break; // blue
+                    }
+                    break;
             }
 
             if (format == SurfaceFormat.Color)

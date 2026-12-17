@@ -364,12 +364,22 @@ ArUco reads each pilot's video directly, so the video input settings affect the 
 
 Split 2x2, each channel is 640x360. Detection runs at 480x360 per channel, so that is enough resolution. The crossing time is decided frame by frame, so capturing at 60 FPS makes timing more accurate. Turn on Show Detection FPS to check that detection keeps up at around 60 FPS.
 
+#### FGM (FpvGateMarker) on the Primary
+
+The Primary can react to an FGM gate instead of ArUco markers: set its Marker Type to FGM. FGM ([FpvGateMarker](https://github.com/chibaron/fpv-gate-marker)) is a gate marked with striped left and right posts (or a round ring), and it is detected as one gate rather than as separate markers, so there are no IDs and the gate is "in view" while it is seen.
+
+- **Primary only.** Split timing systems always use ArUco markers, so sector gates keep working with an FGM Primary. They use the Primary's Marker Threshold and detection settings as before.
+- **Lighter.** FGM reads the video directly without OpenCV. With an FGM Primary and no Splits, ArUco detection does not run at all.
+- **In front of the drone.** The gate only comes into view when its centre is in the middle third of the frame (FGM Gate Center), so a gate only seen at the edge, far away or while flying past, is ignored.
+- Its settings are in the [FGM](#fgm) category. The defaults are those of FpvGateMarker, as used by [d-practice-cam](https://github.com/chibaron/d-practice-cam); Min Marker Percent does not apply to it.
+- Turn on Show Marker Box to check it: the left post is drawn yellow, the right post green and the gate blue.
+
 #### ArUco timing systems: Primary and Split
 
 Add one ArUco timing system for each gate (each set of marker IDs). They all detect on the same video, and each one only counts its own markers.
 
 - **Primary** — the start/finish gate, which closes laps. Only one Primary is allowed; any extra Primary is turned into a Split when the timing systems start.
-- **Split** — a sector gate, which records split times. A Split that is not the reference only shows Marker IDs in its settings.
+- **Split** — a sector gate, which records split times. A Split always reacts to ArUco markers. A Split that is not the reference only shows Marker IDs in its settings.
 - **Reference** — the ArUco timing system whose settings all the others share (detection parameters, thresholds, overlay). This is the Primary, or the first ArUco in the list when there is no Primary.
 
 #### ArUco settings
@@ -378,6 +388,7 @@ Each setting below says which timing system's value is used: **own** (each timin
 
 ##### Marker
 
+- **Marker Type** (default ArUco, Primary) — ArUco, or FGM to react to an FGM gate (see [FGM (FpvGateMarker) on the Primary](#fgm-fpvgatemarker-on-the-primary)). Only shown on the Primary; Splits always use ArUco.
 - **Marker IDs** (default "0", own) — the IDs (0-49) of the markers on this gate. Separate several with commas, e.g. "0,1". Any of the listed IDs counts. Give each gate different IDs. The timing system's name, e.g. "ArUco (Marker 0)", is made from this value.
 - **Role** (default Primary, own) — whether this gate closes laps (Primary) or records split times (Split).
 
@@ -397,6 +408,16 @@ Each setting below says which timing system's value is used: **own** (each timin
 - **Multi-thread Detection** (default on, reference) — detects each channel in parallel. Recommended for CPUs with 4 or more cores. Off, all channels are processed one after another on a single thread. Try both, and keep the one with the higher detection FPS in Show Detection FPS.
 - **Ignore Lost-Signal Frames** (default off, reference) — during a race, when a racing pilot's video is lost (RF static or a no-signal screen), detection is given a black frame instead. Static produces huge numbers of contours, which cause CPU spikes and false detections. Only the image given to detection changes; the video on screen is unchanged. The default is off, but **using it on is recommended** — especially at venues where video breaks up, or with many pilots flying at once.
 - **Lost Signal Threshold** (default 0.4, reference) — a frame with a signal ratio below this is treated as lost (0.0 - 1.0). As a guide, RF static is about 0.01 - 0.07 and normal video about 0.6 - 0.85. Lower only drops static; too high drops dark video as well. Set it while watching Show Signal Ratio. Only used when Ignore Lost-Signal Frames is on.
+
+##### FGM
+
+Only used when the Primary's Marker Type is FGM. Like the detection settings, the Primary's values are used.
+
+- **FGM Min Size (%)** (default 4, reference) — the narrowest FGM accepted: the width of its black part as a percentage of the detection frame height. Lower reads the gate from further away, but lets smaller stripe patterns through.
+- **FGM Stripe Tolerance** (default 0.35, reference) — how far the stripe spacing may differ from the FGM pattern, in modules (stripe widths). Smaller rejects more false matches such as OSD characters, but small (distant) markers become harder to read.
+- **FGM Scan Line Step (px)** (default 4, reference) — FGM is looked for on every Nth pixel row of the detection frame. Smaller reads short (distant) markers better, but costs more CPU.
+- **FGM Min Scan Lines** (default 3, reference) — a post marker must be found on at least this many scan lines in a row. Higher rejects more false matches, but distant markers need to be taller in the frame.
+- **FGM Gate Center (%)** (default 33.3, reference) — the gate only comes into view when its centre (between the left and right posts) is within this middle part of the frame width. 100 turns this off.
 
 ##### Lap Validation
 

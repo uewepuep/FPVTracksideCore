@@ -11,12 +11,48 @@ namespace Timing.Aruco
         Hybrid
     }
 
+    public enum MarkerType
+    {
+        ArUco,
+        FGM
+    }
+
     public class ArucoTimingSettings : TimingSystemSettings
     {
         [Category("Marker")]
+        [DisplayName("Marker Type")]
+        [Description("Primary only. ArUco reacts to the ArUco markers listed in Marker IDs. FGM (FpvGateMarker) reacts to a gate with the striped left and right post markers (or a round ring); it has no IDs, and Marker IDs does not apply to it. Split instances always use ArUco markers, so they keep working with an FGM Primary, on the Primary's Marker Threshold and detection settings. With an FGM Primary and no Splits, ArUco detection does not run at all.")]
+        public MarkerType MarkerType { get; set; }
+
+        [Category("Marker")]
         [DisplayName("Marker IDs")]
-        [Description("ArUco marker IDs this instance reacts to. Comma-separated for multiple IDs (e.g., \"0\" or \"0,1\"). Any of the listed IDs will trigger this timing system.")]
+        [Description("ArUco marker IDs this instance reacts to. Comma-separated for multiple IDs (e.g., \"0\" or \"0,1\"). Any of the listed IDs will trigger this timing system. Not used by a Primary whose Marker Type is FGM.")]
         public string MarkerIds { get; set; }
+
+        /// <summary>
+        /// Whether this instance reacts to an FGM gate. Only the Primary can: a Split always
+        /// reacts to its ArUco Marker IDs, whatever its Marker Type says (a Split's editor hides
+        /// the setting, but an instance demoted from Primary keeps the value).
+        /// </summary>
+        [XmlIgnore]
+        [Browsable(false)]
+        public bool IsFgm => MarkerType == MarkerType.FGM && ArucoRoles.IsPrimary(this);
+
+        /// <summary>
+        /// The marker count at which the gate is in view. An FGM gate is reported as one
+        /// detection while in view, so it is always 1 there.
+        /// </summary>
+        public static int ThresholdFor(ArucoTimingSettings instance, ArucoTimingSettings reference)
+        {
+            if (instance != null && instance.IsFgm)
+                return 1;
+            return (reference ?? instance)?.MarkerThreshold ?? 0;
+        }
+
+        /// <summary>What this instance reacts to, for its name and status ("FGM" or "Marker 0,1").</summary>
+        [XmlIgnore]
+        [Browsable(false)]
+        public string MarkerLabel => IsFgm ? "FGM" : "Marker " + (string.IsNullOrWhiteSpace(MarkerIds) ? "-" : MarkerIds);
 
         [XmlIgnore]
         [Browsable(false)]
@@ -117,6 +153,34 @@ namespace Timing.Aruco
         [Description("Draw each channel's live signal ratio and the threshold (measured/threshold) on its overlay. Red when below threshold (treated as lost signal). Useful for tuning Lost Signal Threshold.")]
         public bool ShowSignalRatio { get; set; }
 
+        // FGM: only used when the Primary's Marker Type is FGM. The defaults are those of
+        // chibaron/fpv-gate-marker (474fc14), as d-practice-cam uses them.
+
+        [Category("FGM")]
+        [DisplayName("FGM Min Size (%)")]
+        [Description("Narrowest FGM (FpvGateMarker) accepted: the width of its black part as percent of the detection frame height. Lower reads the gate from further away, but lets smaller stripe patterns through. Min Marker Percent does not apply to the FGM gate. Only used when the Primary's Marker Type is FGM.")]
+        public float FgmMinSizePercent { get; set; }
+
+        [Category("FGM")]
+        [DisplayName("FGM Stripe Tolerance")]
+        [Description("How far the stripe spacing may differ from the FGM pattern, in modules (stripe widths). Smaller rejects more false matches such as OSD characters, but small (distant) markers become harder to read. Only used when the Primary's Marker Type is FGM.")]
+        public float FgmTolerance { get; set; }
+
+        [Category("FGM")]
+        [DisplayName("FGM Scan Line Step (px)")]
+        [Description("FGM is looked for on every Nth pixel row of the detection frame. Smaller reads short (distant) markers better but costs more CPU. Only used when the Primary's Marker Type is FGM.")]
+        public int FgmLineStep { get; set; }
+
+        [Category("FGM")]
+        [DisplayName("FGM Min Scan Lines")]
+        [Description("A post marker must be found on at least this many scan lines in a row. Higher rejects more false matches, but distant markers need to be taller in the frame. Only used when the Primary's Marker Type is FGM.")]
+        public int FgmMinLines { get; set; }
+
+        [Category("FGM")]
+        [DisplayName("FGM Gate Center (%)")]
+        [Description("The gate only comes into view when its centre (between the left and right posts) is within this middle part of the frame width, so a gate only seen at the edge - far away, or from the side while flying past - is ignored. 100 turns this off. Only used when the Primary's Marker Type is FGM.")]
+        public float FgmCenterPercent { get; set; }
+
         [Category("Overlay")]
         [DisplayName("Character Flip Vertical")]
         [Description("Render the overlay text (ID / size % / FPS) upside-down. Useful when the camera or display is mounted vertically inverted. Text position is unchanged; only the glyphs are flipped.")]
@@ -124,11 +188,17 @@ namespace Timing.Aruco
 
         public ArucoTimingSettings()
         {
+            MarkerType = MarkerType.ArUco;
             MarkerIds = "0";
             DetectMode = ArucoDetectMode.Hybrid;
             MarkerThreshold = 2;
             FlickerLengthMs = 150;
             MinMarkerPercent = 0.1f;
+            FgmMinSizePercent = 4.0f;
+            FgmTolerance = 0.35f;
+            FgmLineStep = 4;
+            FgmMinLines = 3;
+            FgmCenterPercent = 100f / 3;
             ErrorCorrectionRate = 0.6f;
             HybridDistanceThreshold = 20;
             UseMultiThreadDetection = true;
@@ -147,7 +217,7 @@ namespace Timing.Aruco
 
         public override string ToString()
         {
-            return "ArUco (Marker " + (string.IsNullOrWhiteSpace(MarkerIds) ? "-" : MarkerIds) + ")";
+            return "ArUco (" + MarkerLabel + ")";
         }
     }
 }
