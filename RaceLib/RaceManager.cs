@@ -1929,6 +1929,9 @@ namespace RaceLib
             {
                 foreach (Lap lap in race.Laps.OrderBy(l => l.End))
                 {
+                    if (lap.Detection == null || lap.Pilot == null)
+                        continue;
+
                     Pilot pilot = EventManager.GetPilot(lap.Pilot.ID);
 
                     if (pilot != null)

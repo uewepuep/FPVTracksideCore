@@ -209,6 +209,12 @@ namespace UI.Nodes
                 start = last.End;
             }
 
+            if (timeSinceLast < TimeSpan.Zero || timeSinceLast > DateTime.MaxValue - start)
+            {
+                GetLayer<PopupLayer>()?.PopupMessage("Invalid lap time");
+                return;
+            }
+
             LapEditorContainer newLC = new LapEditorContainer(start, start + timeSinceLast, ChannelColor);
             newLC.OnValidityChanged += UpdateNumbersEtc;
             newLC.OnSplitLap += OnSplitLap;

@@ -95,6 +95,15 @@ namespace WindowsMediaPlatform.MediaFoundation
         public override void CleanUp()
         {
             base.CleanUp();
+
+            // If the image processor thread is still set, base.CleanUp() bailed out
+            // because it couldn't be stopped in time. It may still be using reader/
+            // colorProcessor, so releasing them here would race with it and crash.
+            if (imageProcessor != null)
+            {
+                return;
+            }
+
             if (reader != null)
             {
                 MFHelper.SafeRelease(reader);

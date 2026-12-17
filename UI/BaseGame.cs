@@ -182,6 +182,13 @@ namespace UI
 
             base.LoadContent();
 
+            if (Theme.Current == null)
+            {
+                Logger.UI.Log(this, "No themes could be loaded - unable to continue startup.");
+                Exit();
+                return;
+            }
+
             float inversScale = ApplicationProfileSettings.Instance.InverseResolutionScalePercent / 100.0f;
             if (inversScale > 0)
             {

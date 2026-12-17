@@ -314,6 +314,13 @@ namespace WindowsMediaPlatform.MediaFoundation
 
             base.CleanUp();
 
+            // As above: if the image processor thread is still running, it may still be
+            // using the media source, so don't release it out from under it.
+            if (imageProcessor != null)
+            {
+                return;
+            }
+
             if (source != null)
             {
                 MFHelper.SafeRelease(source);

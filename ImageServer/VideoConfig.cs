@@ -186,10 +186,12 @@ namespace ImageServer
         {
             get
             {
-                return VideoMode.FrameWork;
+                return VideoMode?.FrameWork ?? FrameWork.Undecided;
             }
             set
             {
+                if (VideoMode == null)
+                    VideoMode = new Mode();
                 VideoMode.FrameWork = value;
             }
         }

@@ -887,6 +887,9 @@ namespace RaceLib
             {
                 foreach (PilotChannel pc in PilotChannels)
                 {
+                    if (pc.Pilot == null)
+                        continue;
+
                     Pilot p = editedPilots.GetObject(pc.Pilot.ID);
                     if (p != null)
                     {
