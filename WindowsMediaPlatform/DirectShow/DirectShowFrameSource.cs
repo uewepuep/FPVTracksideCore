@@ -232,7 +232,6 @@ namespace WindowsMediaPlatform.DirectShow
 
                 if (hr == -2147023446)
                 {
-                    Connected = false;
                     throw new InsufficientResourcesException();
                 }
                 else
@@ -243,6 +242,9 @@ namespace WindowsMediaPlatform.DirectShow
             catch (Exception e)
             {
                 Tools.Logger.VideoLog.LogException(this, e);
+
+                // VideoManager only restarts sources that are not connected.
+                Connected = false;
                 return false;
             }
 
