@@ -16,6 +16,7 @@ namespace WindowsMediaPlatform.Tests
     /// Keyframe spacing of the files <see cref="MFSinkWriterRecorder"/> writes. Replay seeks land on
     /// the keyframe before the target and decode forward, so the spacing bounds the cost of a seek.
     /// </summary>
+    [Collection(LoggerCollection.Name)]
     public class MFSinkWriterRecorderTests : IDisposable
     {
         private const int Width = 640;
