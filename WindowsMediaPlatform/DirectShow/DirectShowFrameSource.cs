@@ -219,21 +219,16 @@ namespace WindowsMediaPlatform.DirectShow
         public override bool Start()
         {
             Tools.Logger.VideoLog.LogCall(this);
-            if (!setup)
+            if (!setup && !Setup())
             {
-                Setup();
-
-                if (!setup)
-                {
-                    return false;
-                }
+                return false;
             }
 
             int hr;
             
             try
             {
-                hr = MediaControl.Run();
+                hr = RunGraph();
 
                 if (hr == -2147023446)
                 {
@@ -252,6 +247,15 @@ namespace WindowsMediaPlatform.DirectShow
             }
 
             return base.Start();
+        }
+
+        /// <summary>
+        /// Runs the filter graph built by <see cref="Setup"/>.
+        /// </summary>
+        /// <returns>The HRESULT of IMediaControl.Run.</returns>
+        protected virtual int RunGraph()
+        {
+            return MediaControl.Run();
         }
 
         protected virtual int SetupSource()
