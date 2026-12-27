@@ -366,6 +366,16 @@ namespace RaceLib
             OnEventChange?.Invoke();
         }
 
+        public static bool CreateEvent(Profile profile, Event ev)
+        {
+            using (IDatabase db = DatabaseFactory.Open(Guid.Empty))
+            {
+                if (ev.Channels == null || ev.Channels.Length == 0)
+                    ev.Channels = Channel.Read(profile);
+                return db.Insert(ev);
+            }
+        }
+
         public virtual void LoadEvent(WorkSet workSet, WorkQueue workQueue, Guid eventId)
         {
             EventId = eventId;

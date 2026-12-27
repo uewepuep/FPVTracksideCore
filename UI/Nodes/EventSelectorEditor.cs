@@ -440,13 +440,8 @@ namespace UI.Nodes
 
         protected virtual Event CreateNewEvent()
         {
-            Event eve;
-            using (IDatabase db = DatabaseFactory.Open(Guid.Empty))
-            {
-                eve = new Event();
-                eve.Channels = Channel.Read(Profile);
-                db.Insert(eve);
-            }
+            Event eve = new Event();
+            EventManager.CreateEvent(Profile, eve);
             return eve;
         }
 

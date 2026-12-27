@@ -90,16 +90,13 @@ namespace Webb.Api
             return ToDto(race);
         }
 
-        private object SetChannels(ApiRequest r)
+        private static Channel[] ParseChannels(List<string> references)
         {
-            ChannelsRequest body = r.BodyAs<ChannelsRequest>();
-            if (body.Channels == null || body.Channels.Count == 0)
+            if (references == null || references.Count == 0)
                 throw ApiException.BadRequest("'channels' needs at least one channel");
-            if (RaceManager.RaceRunning)
-                throw ApiException.Conflict("a race is running");
 
             List<Channel> channels = new List<Channel>();
-            foreach (string c in body.Channels)
+            foreach (string c in references)
             {
                 Channel ch = ResolveChannel(c, Channel.AllChannels);
                 if (ch == null)
@@ -108,14 +105,23 @@ namespace Webb.Api
                     throw ApiException.BadRequest(ch.GetBandChannelText() + " is listed twice");
                 channels.Add(ch);
             }
+            return channels.ToArray();
+        }
 
+        private object SetChannels(ApiRequest r)
+        {
+            ChannelsRequest body = r.BodyAs<ChannelsRequest>();
+            if (body.Channels?.Count > 0 && RaceManager.RaceRunning)
+                throw ApiException.Conflict("a race is running");
+
+            Channel[] channels = ParseChannels(body.Channels);
             Event ev = eventManager.Event;
             bool same = ev.Channels != null && ev.Channels.SequenceEqual(channels);
             if (!same)
             {
                 using (RaceLib.IDatabase db = RaceLib.DatabaseFactory.Open(eventManager.EventId))
                 {
-                    ev.Channels = channels.ToArray();
+                    ev.Channels = channels;
                     db.Update(ev);
                 }
                 Log("channels set " + string.Join(",", channels.Select(c => c.GetBandChannelText())));

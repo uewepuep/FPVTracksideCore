@@ -323,7 +323,7 @@ namespace Webb.Api
                 "GET settings", "GET settings/{group}",
                 "GET obs/config", "PUT obs/config",
                 "POST app/commands/{name}",
-                "POST app/events/{eventId}/open", "POST app/event-selector", "POST app/restart",
+                "POST app/events", "POST app/events/{eventId}/open", "POST app/event-selector", "POST app/restart",
             };
             foreach (ApiRoute route in router.Routes)
             {

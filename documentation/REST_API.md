@@ -86,7 +86,7 @@ Send `{}` or at least `Content-Length: 0`. .NET's HTTP server rejects a POST tha
 |---|---|
 | **Seeder** | Seeder's stages: create them, send their races to FPVTrackside, enter, reset and lock stage results. |
 | **Operator** | The event: pilots, rounds, races, laps and lap corrections, race control, sound, OBS scenes/triggers, the on-screen view, meeting sync — plus everything Seeder can do. |
-| **Admin** | Everything: also settings, OBS setup, menu commands, opening other events, and web users. |
+| **Admin** | Everything: also settings, OBS setup, menu commands, creating and opening events, and web users. |
 
 Each endpoint's role is listed in the console (`/api/v1/docs`).
 
@@ -264,7 +264,7 @@ The response lists every pilot, round and race with its FPVTrackside `id` and wh
 To pull results back, read `GET /meeting` (or `GET /races?state=finished`) and match races by `externalId`.
 
 ### Interface
-Everything on the FPVTrackside screen. These need the FPVTrackside window (the sandbox answers `501 not_available`).
+The sandbox can list and create events. The other calls here need the FPVTrackside window (the sandbox answers `501 not_available`).
 
 | | | |
 |---|---|---|
@@ -277,7 +277,8 @@ Everything on the FPVTrackside screen. These need the FPVTrackside window (the s
 | `GET /app/commands` | | Every command by name: race buttons, tabs, scenes, view switches, sounds, OBS, settings dialogs, new windows, web pages, data actions |
 | `POST /app/commands/{name}` | W | Run one (e.g. `tab-lapcount`, `scene-raceresults`, `announce-race`, `open-timing-settings`, `window-replay`). Handy for a Stream Deck: one URL, no body |
 | `GET /app/events` | | The events FPVTrackside has |
-| `POST /app/events/{id}/open` | W | Switch to another event |
+| `POST /app/events` | W | Create without opening (201). Supply `name`. Omitted `start`, `eventType`, `laps`, `raceLengthSeconds` and `channels` use the *New Event* defaults. Send the same optional `id` (GUID) again to get the existing event unchanged (200) |
+| `POST /app/events/{id}/open` | W | Switch to another event. Refused (409) during the countdown or while a race is running |
 | `POST /app/event-selector` · `/app/restart` | W | Back to event selection / reload the event |
 
 The commands marked `raceControl` in the list (start, stop, reset, delete…) need *HTTP Server race controls enabled*, like `/race-control/*`.
