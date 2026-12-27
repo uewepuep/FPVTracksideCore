@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../UI/UI.csproj" />
+    <ProjectReference Include="../ApiSandbox/ApiSandbox.csproj" />
   </ItemGroup>
 
 </Project>
