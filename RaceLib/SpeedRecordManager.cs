@@ -50,11 +50,12 @@ namespace RaceLib
         public void Clear()
         {
             speedRecords.Clear();
+            maxSpeed = 0;
         }
 
         public void Update()
         {
-            maxSpeed = 0;
+            Clear();
             if (!DistanceManager.HasDistance)
                 return;
 
@@ -88,10 +89,7 @@ namespace RaceLib
                 }
             }
 
-            IEnumerable<float> speeds = speedRecords.Values.Select(r => r.Speed);
-
-            if (speeds.Any())
-                maxSpeed = speeds.Max();
+            maxSpeed = speedRecords.Values.Select(record => record.Speed).DefaultIfEmpty().Max();
         }
 
         private void RaceManager_OnDetectionDisqualified(Race race, Detection detection)
