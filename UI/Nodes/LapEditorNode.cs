@@ -393,15 +393,15 @@ namespace UI.Nodes
                 focused.HasFocus = false;
             }
 
-            foreach (var lc in lapContainers.Where(lc => lc.Lap == null))
-            {
-                lc.CreateLap(RaceManager, Pilot);
-            }
-
-            // Do any splits we gotta do.
-            foreach (var lc in lapContainers.Where(lc => lc.Splits != null && lc.Lap != null))
+            // Bind split rows to their laps before adding the remaining manual crossings.
+            foreach (var lc in lapContainers.Where(lc => lc.Splits != null && lc.Lap != null).ToArray())
             {
                 lc.DoSplit(RaceManager);
+            }
+
+            foreach (var lc in lapContainers.Where(lc => lc.Lap == null))
+            {
+                lc.CreateLap(RaceManager, Race, Pilot);
             }
 
             using (IDatabase db = DatabaseFactory.Open(Race.Event.ID))
@@ -646,11 +646,11 @@ namespace UI.Nodes
             OnValidityChanged?.Invoke();
         }
 
-        public void CreateLap(RaceManager raceManager, Pilot pilot)
+        public void CreateLap(RaceManager raceManager, Race race, Pilot pilot)
         {
             if (Lap == null && Valid)
             {
-                raceManager.AddManualLap(pilot, End);
+                raceManager.AddManualLapWithRace(race, pilot, End, raceManager.GetCurrentLapNumberWithRace(pilot, race) + 1);
             }
         }
 
