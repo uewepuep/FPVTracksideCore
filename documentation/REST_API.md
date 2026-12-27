@@ -256,6 +256,7 @@ A **meeting plan** lists pilots, then rounds each with their races in running or
 * Pilots are matched by externalId, then by name (the match then takes the externalId); missing ones are created and added to the event; names, details and default channels are updated.
 * Rounds and races are matched by externalId and created when missing; a pending race's line-up and target laps are updated when they differ.
 * **A race that has started or finished is never changed** — it comes back as `locked`. So the plan can be re-sent at any time during the meeting, e.g. after every result, and only the races not yet run follow it.
+* `addOnly: true` adds missing pilots, rounds and races without undoing the race director's edits. A pilot matched by name keeps their externalId. Can't be combined with `removeMissing: true`.
 * `removeMissing: true` deletes races that have an externalId, haven't been run and aren't in the plan (e.g. a race the other system no longer needs). Races without an externalId — ones the race director added by hand — are never touched.
 * `dryRun: true` reports what would change and changes nothing.
 

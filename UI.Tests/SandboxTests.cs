@@ -188,5 +188,72 @@ namespace UI.Tests
             Assert.Contains(field, error.Message);
             Assert.Single(Directory.GetDirectories(IOTools.ResolveFromWorkingDirectory("events")));
         }
+
+        private MeetingSyncResultDto Sync(string body)
+        {
+            return (MeetingSyncResultDto)Post("meeting/sync").Handler(new ApiRequest { Body = body });
+        }
+
+        [Fact]
+        public void AddOnlyKeepsTheDirectorsChangesAndAddsTheNextHeat()
+        {
+            const string original = """
+                {"pilots":[{"externalId":101,"name":"Jo","channel":"R1"}],
+                 "rounds":[{"externalId":901,"name":"Qualifying","races":[
+                    {"externalId":501,"pilots":[{"pilot":"ext:101","channel":"R1"}]}]}]}
+                """;
+            Assert.Equal(3, Sync(original).Changed);
+
+            var races = manager.RaceManager;
+            var heat = races.Races.Single(r => r.ExternalID == 501);
+            var pilot = heat.Pilots.Single();
+            var channel = manager.Channels.Single(c => c.GetBandChannelText() == "R3");
+            races.SetRace(heat);
+            Assert.True(races.ChangeChannel(channel, pilot));
+            pilot.Name = "Jo G";
+            manager.RoundManager.RenameRound(heat.Round, "Morning");
+
+            var plan = new ApiRequest { Body = original }.BodyAs<MeetingPlanRequest>();
+            plan.AddOnly = true;
+            plan.Rounds.Single().Races.Add(new PlanRace
+            {
+                ExternalId = 502,
+                Pilots = new() { new RacePilotRequest { Pilot = "Jo" } }
+            });
+            plan.DryRun = true;
+            Assert.Equal(1, Sync(ApiJson.Serialize(plan)).Changed);
+            Assert.DoesNotContain(races.Races, r => r.ExternalID == 502);
+
+            plan.DryRun = false;
+            Assert.Equal(1, Sync(ApiJson.Serialize(plan)).Changed);
+            Assert.Equal(0, Sync(ApiJson.Serialize(plan)).Changed);
+            Assert.Equal(channel, heat.GetChannel(pilot));
+            Assert.Equal(channel, manager.GetChannel(pilot));
+            Assert.Equal("Jo G", pilot.Name);
+            Assert.Equal("Morning", heat.Round.Name);
+            var next = races.Races.Single(r => r.ExternalID == 502);
+            Assert.Same(heat.Round, next.Round);
+            Assert.Same(pilot, next.Pilots.Single());
+
+            Sync(original);
+            Assert.Equal("R1", heat.GetChannel(pilot).GetBandChannelText());
+            Assert.Equal("Qualifying", heat.Round.Name);
+        }
+
+        [Fact]
+        public void AddOnlySeatsAnExistingPilotWithoutChangingTheirExternalId()
+        {
+            var pilot = manager.Event.Pilots.First();
+            Sync($$"""
+                {"addOnly":true,"pilots":[{"externalId":101,"name":"{{pilot.Name}}"}],
+                 "rounds":[{"externalId":901,"races":[{"externalId":501,"pilots":[{"pilot":"ext:0101"}]}]}]}
+                """);
+            Assert.Equal(0, pilot.ExternalID);
+            Assert.Same(pilot, manager.RaceManager.Races.Single(r => r.ExternalID == 501).Pilots.Single());
+
+            var bad = Assert.Throws<ApiException>(() => Sync("""{"addOnly":true,"removeMissing":true}"""));
+            Assert.Equal(400, bad.Status);
+            Assert.Contains(manager.RaceManager.Races, r => r.ExternalID == 501);
+        }
     }
 }

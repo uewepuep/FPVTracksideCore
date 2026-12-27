@@ -807,12 +807,18 @@ namespace Webb.Api
             return ToDto(race);
         }
 
-        private List<Tuple<Pilot, Channel>> Lineup(IEnumerable<RacePilotRequest> seats)
+        private List<Tuple<Pilot, Channel>> Lineup(IEnumerable<RacePilotRequest> seats, Dictionary<string, Pilot> matches = null)
         {
             List<Tuple<Pilot, Channel>> lineup = new List<Tuple<Pilot, Channel>>();
             foreach (RacePilotRequest seat in seats ?? Enumerable.Empty<RacePilotRequest>())
             {
-                Pilot pilot = PilotRef(seat?.Pilot, true);
+                Pilot pilot = null;
+                if (matches != null)
+                {
+                    string key = TryExternalRef(seat.Pilot, out int ext) ? "ext:" + ext : seat.Pilot.Trim();
+                    matches.TryGetValue(key, out pilot);
+                }
+                pilot ??= PilotRef(seat?.Pilot, true);
                 if (lineup.Any(x => x.Item1 == pilot))
                     throw ApiException.BadRequest(pilot.Name + " is listed twice");
 
