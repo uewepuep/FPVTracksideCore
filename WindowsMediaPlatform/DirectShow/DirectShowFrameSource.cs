@@ -219,25 +219,19 @@ namespace WindowsMediaPlatform.DirectShow
         public override bool Start()
         {
             Tools.Logger.VideoLog.LogCall(this);
-            if (!setup)
+            if (!setup && !Setup())
             {
-                Setup();
-
-                if (!setup)
-                {
-                    return false;
-                }
+                return false;
             }
 
             int hr;
             
             try
             {
-                hr = MediaControl.Run();
+                hr = RunGraph();
 
                 if (hr == -2147023446)
                 {
-                    Connected = false;
                     throw new InsufficientResourcesException();
                 }
                 else
@@ -248,10 +242,22 @@ namespace WindowsMediaPlatform.DirectShow
             catch (Exception e)
             {
                 Tools.Logger.VideoLog.LogException(this, e);
+
+                // VideoManager only restarts sources that are not connected.
+                Connected = false;
                 return false;
             }
 
             return base.Start();
+        }
+
+        /// <summary>
+        /// Runs the filter graph built by <see cref="Setup"/>.
+        /// </summary>
+        /// <returns>The HRESULT of IMediaControl.Run.</returns>
+        protected virtual int RunGraph()
+        {
+            return MediaControl.Run();
         }
 
         protected virtual int SetupSource()
