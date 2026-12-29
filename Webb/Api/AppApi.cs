@@ -94,7 +94,7 @@ namespace Webb.Api
                 cmd.Run();
                 Log("command " + cmd.Name);
                 return AppState();
-            }, "Names come from GET /app/commands. Race-control commands need \"HTTP Server race controls enabled\". Commands that open a dialog show it on the FPVTrackside screen.");
+            }, "Names come from GET /app/commands. Race-control commands need \"Web & API Server race controls enabled\". Commands that open a dialog show it on the FPVTrackside screen.");
 
             // Events
             Get("app/events", ui, "List the events FPVTrackside has", typeof(EventListItemDto), r => Events(), array: true);

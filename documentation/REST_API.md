@@ -23,8 +23,8 @@ The API is served by FPVTrackside's existing web server.
 
 | Setting (Settings → Web) | What it does |
 |---|---|
-| **Auto start HTTP Server** | Starts the web server (and so the API) on port 8080, on the event selection screen as well as in an event. Needs a restart. |
-| **HTTP Server race controls enabled** | Allows race start/stop and race selection through the API (`/race-control/*`). Without it those return `403 race_control_disabled`; everything else still works. Needs a restart. |
+| **Auto start Web & API Server** | Starts the web server (and so the API) on port 8080, on the event selection screen as well as in an event. Needs a restart. |
+| **Web & API Server race controls enabled** | Allows race start/stop and race selection through the API (`/race-control/*`). Without it those return `403 race_control_disabled`; everything else still works. Needs a restart. |
 
 ### With no event open
 
@@ -232,7 +232,7 @@ Invalidations are recorded as `Marshall`. This is the call external lap-review t
 | `POST /race-control/stop` | W | End the running race |
 | `POST /race-control/cancel` | W | Cancel a start countdown |
 
-All of these need *HTTP Server race controls enabled*. Start can be refused (409) for the same reasons the Start button would be: no race selected, the race already ran (reset it first), no timing system ready. If FPVTrackside asks the race director to confirm something (e.g. more pilots than the timer supports), the question appears on the FPVTrackside screen and the API returns 409.
+All of these need *Web & API Server race controls enabled*. Start can be refused (409) for the same reasons the Start button would be: no race selected, the race already ran (reset it first), no timing system ready. If FPVTrackside asks the race director to confirm something (e.g. more pilots than the timer supports), the question appears on the FPVTrackside screen and the API returns 409.
 
 ### Meeting sync (driving FPVTrackside from another system)
 For a system that owns the meeting — the AUFPV platform through its dd-pits venue agent, a club database, a spreadsheet script — and wants FPVTrackside to match it.
@@ -289,7 +289,7 @@ Everything on the FPVTrackside screen. These need the FPVTrackside window (the s
 | `POST /app/events/{id}/open` | W | Switch to another event |
 | `POST /app/event-selector` · `/app/restart` | W | Back to event selection / reload the event |
 
-The commands marked `raceControl` in the list (start, stop, reset, delete…) need *HTTP Server race controls enabled*, like `/race-control/*`.
+The commands marked `raceControl` in the list (start, stop, reset, delete…) need *Web & API Server race controls enabled*, like `/race-control/*`.
 
 ### More race control
 | | | |
