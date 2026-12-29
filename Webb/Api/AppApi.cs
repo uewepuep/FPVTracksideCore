@@ -103,17 +103,18 @@ namespace Webb.Api
                 Guid id = r.GuidParam("eventId");
                 if (!Events().Any(e => e.Id == id))
                     throw ApiException.NotFound("event");
-                LeaveEvent(w => w.OpenEvent(id));
+                IEventOpener window = eventOpener ?? App;
+                LeaveEvent(() => window.OpenEvent(id));
                 return new OkDto { Ok = true };
-            }, "FPVTrackside closes this event and loads the other one, which restarts the web server: the API is unavailable for a few seconds afterwards. Refused (409) while a race is running.");
+            }, "Also works on the event selection screen. Opening an event restarts the web server, so the API is unavailable for a few seconds: poll GET /api/v1 until `eventId` is this event. Refused (409) while a race is running.");
             Write("POST", "app/event-selector", ui, "Close the event and go back to event selection", null, typeof(OkDto), r =>
             {
-                LeaveEvent(w => w.BackToEventSelector());
+                LeaveEvent(App.BackToEventSelector);
                 return new OkDto { Ok = true };
-            }, "The web server stops with the event; nothing answers until an event is opened again on the FPVTrackside machine.");
+            }, "The API is unavailable for a few seconds, then answers again with no event open (if the web server is set to start automatically). Open one with POST /app/events/{eventId}/open.");
             Write("POST", "app/restart", ui, "Reload the event", null, typeof(OkDto), r =>
             {
-                LeaveEvent(w => w.Restart());
+                LeaveEvent(App.Restart);
                 return new OkDto { Ok = true };
             }, "Like saving a setting that needs a restart. The API is unavailable for a few seconds.");
 
@@ -583,17 +584,16 @@ namespace Webb.Api
         // Opening another event, the event selector and restarting all dispose
         // the web server answering this request, so they run a moment later,
         // after the response has been sent.
-        private void LeaveEvent(Action<IAppControl> action)
+        private void LeaveEvent(Action action)
         {
-            IAppControl window = App;
-            if (RaceManager.RaceRunning)
+            if (eventManager != null && RaceManager.RaceRunning)
                 throw ApiException.Conflict("a race is running");
             Task.Delay(500).ContinueWith(_ =>
             {
                 if (invokeOnUIThread != null)
-                    invokeOnUIThread(() => action(window));
+                    invokeOnUIThread(action);
                 else
-                    action(window);
+                    action();
             });
         }
 
@@ -604,7 +604,7 @@ namespace Webb.Api
                 return db.GetSimpleEvents()
                     .Where(e => e.Enabled)
                     .OrderByDescending(e => e.Start)
-                    .Select(e => new EventListItemDto { Id = e.ID, Name = e.Name, Start = e.Start, Open = e.ID == eventManager.EventId })
+                    .Select(e => new EventListItemDto { Id = e.ID, Name = e.Name, Start = e.Start, Open = eventManager != null && e.ID == eventManager.EventId })
                     .ToList();
             }
         }

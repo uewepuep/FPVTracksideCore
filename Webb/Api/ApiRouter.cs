@@ -125,6 +125,9 @@ namespace Webb.Api
         // The role a caller needs (ApiRole.None = anyone who can reach the server).
         public ApiRole Role { get; set; }
 
+        // Refused with 409 no_event while FPVTrackside is on the event selection screen.
+        public bool NeedsEvent { get; set; } = true;
+
         // The handler doesn't touch the event, so it runs on the web server's
         // thread instead of waiting for the UI thread (signing in hashes a
         // password, which must not stall the race screen).

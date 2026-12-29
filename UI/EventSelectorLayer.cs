@@ -1,4 +1,5 @@
-﻿using Composition.Layers;
+﻿using Composition;
+using Composition.Layers;
 using Composition.Nodes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -10,14 +11,17 @@ using System.Text;
 using System.Threading.Tasks;
 using Tools;
 using UI.Nodes;
+using Webb;
 
 namespace UI
 {
-    public class EventSelectorLayer : CompositorLayer
+    public class EventSelectorLayer : CompositorLayer, IEventOpener
     {
         public event Action<BaseObjectEditorNode<SimpleEvent>> OnOK;
 
         public EventSelectorEditor Editor { get; private set; }
+
+        private EventWebServer eventWebServer;
 
 
         public EventSelectorLayer(GraphicsDevice device, EventSelectorEditor eventSelectorEditor)
@@ -47,6 +51,37 @@ namespace UI
             {
                 backgroundLayer.Uncrop();
             }
+        }
+
+        // Lets the REST API list and open events from this screen. It
+        // stops with the layer, freeing the port for the event's own web server.
+        public void StartWebServer(PlatformTools platformTools)
+        {
+            // This screen has to work whatever is wrong with the web server.
+            try
+            {
+                eventWebServer = new EventWebServer(ApplicationProfileSettings.Instance.EventStorageDirectory.FullName, a => platformTools.Invoke(a), this);
+                eventWebServer.Start();
+            }
+            catch (Exception e)
+            {
+                Logger.HTTP.LogException(this, e);
+            }
+        }
+
+        public void OpenEvent(Guid eventId)
+        {
+            // The API calls this a moment after answering; the screen may have gone by then.
+            if (eventWebServer != null)
+                Editor.Open(eventId);
+        }
+
+        public override void Dispose()
+        {
+            eventWebServer?.Dispose();
+            eventWebServer = null;
+
+            base.Dispose();
         }
 
         private void Editor_OnOK(BaseObjectEditorNode<SimpleEvent> obj)

@@ -90,7 +90,7 @@
         live.info = info; live.control = ctl;
         ev.className = 'pill ok';
         ev.innerHTML = '<span class="dot"></span>' + esc(info.eventName || 'No event') + ' <span class="muted">· v' + esc(info.version || '?') + '</span>';
-        ev.title = 'Event ' + info.eventId;
+        ev.title = info.eventId ? 'Event ' + info.eventId : 'On the event selection screen';
 
         if (ctl) {
           race.hidden = false;
