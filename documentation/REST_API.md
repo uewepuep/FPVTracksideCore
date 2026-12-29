@@ -44,6 +44,12 @@ dotnet run --project ApiSandbox -- --port 8080
 
 Then open `http://localhost:8080/api/v1/docs`. Options: `--data DIR` (where the demo event lives, default `./sandbox-data`) and `--fresh` (throw it away and generate a new one). The sandbox also prints a `[ui]` line for every notification the FPVTrackside screen would act on, so you can see what each call would refresh.
 
+To test event creation from a cold start, run `dotnet run --project ApiSandbox -- --selector --data ./selector-demo`. This starts with no event open and no demo races. Use an empty directory for the first run.
+
+1. Send `POST /api/v1/app/events` with `{"name":"Club Cup"}`. Save the returned `id`.
+2. Send `POST /api/v1/app/events/{id}/open`. The selector hands its port to the event server. Retry `GET /api/v1` until `eventId` matches.
+3. Send your pilots and heats to `POST /api/v1/meeting/sync`. To select another event, restart the sandbox with the same options.
+
 ## 3. Conventions
 
 | | |
@@ -274,7 +280,7 @@ The response lists every pilot, round and race with its FPVTrackside `id` and wh
 To pull results back, read `GET /meeting` (or `GET /races?state=finished`) and match races by `externalId`.
 
 ### Interface
-The sandbox can list and create events. The other calls here need the FPVTrackside window (the sandbox answers `501 not_available`).
+The sandbox can list and create events. With `--selector` it can also open the first event. The other calls here need the FPVTrackside window (the sandbox answers `501 not_available`).
 
 | | | |
 |---|---|---|

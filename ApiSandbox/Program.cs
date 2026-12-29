@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Timing;
 using Tools;
 using Webb;
@@ -18,7 +19,7 @@ namespace ApiSandbox
     // split-gate crossings, and a race round ready to run). Use it to try the
     // API and its console, or to test a client, without a venue setup.
     //
-    //   dotnet run --project ApiSandbox -- [--port 8080] [--data DIR] [--fresh]
+    //   dotnet run --project ApiSandbox -- [--port 8080] [--data DIR] [--fresh] [--selector]
     //
     // A thread stands in for the game loop: it calls EventManager.Update and
     // runs every API call, exactly as the app's UI thread does.
@@ -28,17 +29,18 @@ namespace ApiSandbox
         {
             int port = 8080;
             string data = Path.Combine(Directory.GetCurrentDirectory(), "sandbox-data");
-            bool fresh = false;
+            bool fresh = false, selector = false;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i])
                 {
                     case "--port": port = int.Parse(args[++i]); break;
                     case "--data": data = Path.GetFullPath(args[++i]); break;
+                    case "--selector": selector = true; break;
                     case "--fresh": fresh = true; break;
                     case "-h":
                     case "--help":
-                        Console.WriteLine("ApiSandbox [--port 8080] [--data DIR] [--fresh]");
+                        Console.WriteLine("ApiSandbox [--port 8080] [--data DIR] [--fresh] [--selector]");
                         return 0;
                 }
             }
@@ -75,10 +77,24 @@ namespace ApiSandbox
             });
             GameLoop loop = new GameLoop();
 
-            Guid eventId = DemoEvent.FindOrCreate(eventDir);
+            Guid eventId;
+            if (selector)
+            {
+                // Exercise the same delayed open and port handoff as the desktop.
+                // No demo data should be added to the user's selected event.
+                var screen = new Selector(profile);
+                using var web = new EventWebServer(eventDir.FullName, loop.Invoke, screen);
+                web.Url = "http://localhost:" + port + "/";
+                if (!web.Start()) return 1;
+                Console.WriteLine("Event selector: " + web.Url);
+                eventId = screen.Opened.GetAwaiter().GetResult();
+            }
+            else
+                eventId = DemoEvent.FindOrCreate(eventDir);
+
             EventManager eventManager = loop.Run(() => new EventManager(profile));
             DemoEvent.Load(eventManager, eventId);
-            loop.Run(() => { DemoEvent.FillIfEmpty(eventManager); return true; });
+            if (!selector) loop.Run(() => { DemoEvent.FillIfEmpty(eventManager); return true; });
 
             loop.Every = () => eventManager.Update(new GameTime());
             UIEvents.Watch(eventManager);
@@ -101,6 +117,17 @@ namespace ApiSandbox
             loop.Dispose();
             return 0;
         }
+    }
+
+    internal sealed class Selector : IEventSelector
+    {
+        private readonly TaskCompletionSource<Guid> opened = new TaskCompletionSource<Guid>();
+        public Task<Guid> Opened => opened.Task;
+        public Profile Profile { get; }
+
+        public Selector(Profile profile) { Profile = profile; }
+        public void EventCreated(SimpleEvent ev) { } // No on-screen list to refresh.
+        public void OpenEvent(Guid eventId) => opened.TrySetResult(eventId);
     }
 
     // Stands in for the app's UI thread.
