@@ -1469,9 +1469,12 @@ namespace RaceLib
 
         public void AddLap(Detection detection)
         {
-            Logger.RaceLog.LogCall(this, detection);
+            AddLap(CurrentRace, detection);
+        }
 
-            Race currentRace = CurrentRace;
+        private void AddLap(Race currentRace, Detection detection)
+        {
+            Logger.RaceLog.LogCall(this, detection);
 
             if (currentRace == null)
                 return;
@@ -1521,7 +1524,8 @@ namespace RaceLib
                 lap = currentRace.RecordLap(db, detection);
             }
 
-            if (lap != null)
+            // Only announce laps for the selected race.
+            if (lap != null && currentRace == CurrentRace)
             {
                 // Video timing (ArUco) decides short laps itself before they get here; its
                 // later crossing is the real one, which Lapalyser's guess does not know.
@@ -1567,8 +1571,10 @@ namespace RaceLib
         public void AddManualLapWithRace(Race race, Pilot pilot, DateTime time, int lapNumber)
         {
             Channel c = race.GetChannel(pilot);
-            EventManager.RaceManager.AddLap(new Detection(TimingSystemType.Manual, 0, pilot, c, time, lapNumber, true, 0));
-            EventManager.RaceManager.RecalcuateLaps(pilot, race);
+            AddLap(race, new Detection(TimingSystemType.Manual, 0, pilot, c, time, lapNumber, true, 0));
+            RecalcuateLaps(pilot, race);
+            if (race != CurrentRace)
+                RefreshPilotRecords(race, pilot);
         }
 
         // A lap the operator adds while watching the race (the Add Lap shortcuts, Alt + click, Add Lap Now).

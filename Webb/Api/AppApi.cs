@@ -98,15 +98,17 @@ namespace Webb.Api
 
             // Events
             Get("app/events", ui, "List the events FPVTrackside has", typeof(EventListItemDto), r => Events(), array: true);
+            Write("POST", "app/events", ui, "Create an event", typeof(EventCreateRequest), typeof(EventListItemDto), CreateEvent,
+                "Works from event selection too. Uses the New Event defaults without opening the event. Reuse an `id` to get the existing event unchanged (200).", status: 201);
             Write("POST", "app/events/{eventId}/open", ui, "Open another event", null, typeof(OkDto), r =>
             {
                 Guid id = r.GuidParam("eventId");
                 if (!Events().Any(e => e.Id == id))
                     throw ApiException.NotFound("event");
-                IEventOpener window = eventOpener ?? App;
+                IEventOpener window = (IEventOpener)selector ?? App;
                 LeaveEvent(() => window.OpenEvent(id));
                 return new OkDto { Ok = true };
-            }, "Also works on the event selection screen. Opening an event restarts the web server, so the API is unavailable for a few seconds: poll GET /api/v1 until `eventId` is this event. Refused (409) while a race is running.");
+            }, "Also works on the event selection screen. Opening an event restarts the web server, so the API is unavailable for a few seconds: poll GET /api/v1 until `eventId` is this event. Refused (409) during the countdown or while a race is running.");
             Write("POST", "app/event-selector", ui, "Close the event and go back to event selection", null, typeof(OkDto), r =>
             {
                 LeaveEvent(App.BackToEventSelector);
@@ -243,6 +245,7 @@ namespace Webb.Api
                 ["PUT app/scene"] = "{ \"scene\": \"RaceResults\" }",
                 ["PATCH app/view"] = "{ \"pilotListVisible\": false, \"wormVisible\": true }",
                 ["POST app/replay"] = "{ \"raceId\": \"{{race.id}}\" }",
+                ["POST app/events"] = "{ \"name\": \"Club Cup\", \"laps\": 3, \"channels\": [\"R1\", \"R3\", \"R6\", \"R8\"] }",
                 ["POST sound/play"] = "{ \"sound\": \"say\", \"text\": \"Pilots to the start line\" }",
                 ["PATCH obs"] = "{ \"active\": true }",
                 ["PUT obs/scene"] = "{ \"scene\": \"Race\" }",
@@ -586,14 +589,20 @@ namespace Webb.Api
         // after the response has been sent.
         private void LeaveEvent(Action action)
         {
-            if (eventManager != null && RaceManager.RaceRunning)
+            bool RaceActive() => eventManager != null && (RaceManager.RaceRunning || RaceManager.PreRaceStartDelay);
+            if (RaceActive())
                 throw ApiException.Conflict("a race is running");
+            void Leave()
+            {
+                if (!RaceActive())
+                    action();
+            }
             Task.Delay(500).ContinueWith(_ =>
             {
                 if (invokeOnUIThread != null)
-                    invokeOnUIThread(action);
+                    invokeOnUIThread(Leave);
                 else
-                    action();
+                    Leave();
             });
         }
 
@@ -604,9 +613,55 @@ namespace Webb.Api
                 return db.GetSimpleEvents()
                     .Where(e => e.Enabled)
                     .OrderByDescending(e => e.Start)
-                    .Select(e => new EventListItemDto { Id = e.ID, Name = e.Name, Start = e.Start, Open = eventManager != null && e.ID == eventManager.EventId })
+                    .Select(ToDto)
                     .ToList();
             }
+        }
+
+        private EventListItemDto ToDto(SimpleEvent e)
+        {
+            return new EventListItemDto { Id = e.ID, Name = e.Name, Start = e.Start, Open = e.ID == eventManager?.EventId };
+        }
+
+        private object CreateEvent(ApiRequest r)
+        {
+            EventCreateRequest body = r.BodyAs<EventCreateRequest>();
+            if (body.Id == Guid.Empty)
+                throw ApiException.BadRequest("id can't be the empty GUID");
+            if (body.Id.HasValue)
+            {
+                // Removed events can still be recovered, so their IDs are taken too.
+                SimpleEvent existing;
+                using (IDatabase db = DatabaseFactory.Open(Guid.Empty))
+                    existing = db.GetSimpleEvents().FirstOrDefault(e => e.ID == body.Id);
+                if (existing != null)
+                {
+                    r.Status = 200;
+                    return ToDto(existing);
+                }
+            }
+
+            Event ev = new Event { Name = Required(body.Name, "name") };
+            if (body.EventType != null && (string.IsNullOrWhiteSpace(body.EventType) || body.EventType.Contains(',')))
+                throw ApiException.BadRequest("expected a single eventType");
+            ev.EventType = ParseEventType(body.EventType, ev.EventType);
+            if (body.Laps < 0 || body.Laps > 1000)
+                throw ApiException.BadRequest("laps must be 0-1000");
+            if (body.RaceLengthSeconds < 0 || body.RaceLengthSeconds > 86400)
+                throw ApiException.BadRequest("raceLengthSeconds must be 0-86400");
+
+            if (body.Id.HasValue) ev.ID = body.Id.Value;
+            if (body.Start.HasValue) ev.Start = body.Start.Value;
+            if (body.Laps.HasValue) ev.Laps = body.Laps.Value;
+            if (body.RaceLengthSeconds.HasValue) ev.RaceLength = TimeSpan.FromSeconds(body.RaceLengthSeconds.Value);
+            if (body.Channels != null) ev.Channels = ParseChannels(body.Channels);
+
+            if (!EventManager.CreateEvent(eventManager?.Profile ?? selector.Profile, ev))
+                throw new ApiException(500, "internal", "could not save the event");
+            Log("event created " + ev.Name);
+            var created = new SimpleEvent(ev);
+            selector?.EventCreated(created);
+            return ToDto(created);
         }
 
         private object Export(ApiRequest r)
@@ -653,6 +708,16 @@ namespace Webb.Api
         [Doc("On or off.")] public bool Enabled { get; set; }
     }
     public class ObsListDto { public List<string> Items { get; set; } }
+    public class EventCreateRequest
+    {
+        [Doc("Event name.", Required = true)] public string Name { get; set; }
+        [Doc("Optional event ID. Reuse it to retry a request.")] public Guid? Id { get; set; }
+        [Doc("Event start date.")] public DateTime? Start { get; set; }
+        [Doc("Default race type for new rounds.", Example = "Race")] public string EventType { get; set; }
+        [Doc("Laps per race.")] public int? Laps { get; set; }
+        [Doc("Race length in seconds.")] public int? RaceLengthSeconds { get; set; }
+        [Doc("Channel labels, frequencies or IDs.")] public List<string> Channels { get; set; }
+    }
     public class EventListItemDto
     {
         public Guid Id { get; set; }

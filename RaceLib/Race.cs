@@ -959,8 +959,12 @@ namespace RaceLib
             {
                 lastValidSector = Detection.RaceSectorCalculator(TargetLaps, 0);
             }
-            Detection detection = Detections.LastOrDefault(d => d.Valid && d.RaceSector <= lastValidSector && d.Pilot == pilot);
-            return detection;
+            lock (Detections)
+            {
+                // Corrections can append a missed crossing earlier than the finish.
+                return Detections.Where(d => d.Valid && d.RaceSector <= lastValidSector && d.Pilot == pilot)
+                    .MaxBy(d => (d.Time, d.RaceSector));
+            }
         }
         public int GetTrackPosition(Pilot pilot)
         {

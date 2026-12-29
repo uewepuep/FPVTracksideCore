@@ -28,9 +28,9 @@ The API is served by FPVTrackside's existing web server.
 
 ### With no event open
 
-On the event selection screen the API can list and open events and manage web users. Everything else returns `409 no_event`. To open an event from there:
+On the event selection screen the API can list, create and open events and manage web users. Everything else returns `409 no_event`. To open an event from there:
 
-1. `GET /app/events` lists the events.
+1. `GET /app/events` lists the events. To create one, send `POST /app/events` with `{"name":"Race Day"}` as Admin. It stays closed until you open it.
 2. `POST /app/events/{id}/open` opens one. The web server restarts, so calls fail for a few seconds.
 3. Poll `GET /api/v1` until `eventId` is that event (it is null while none is open).
 
@@ -43,6 +43,12 @@ dotnet run --project ApiSandbox -- --port 8080
 ```
 
 Then open `http://localhost:8080/api/v1/docs`. Options: `--data DIR` (where the demo event lives, default `./sandbox-data`) and `--fresh` (throw it away and generate a new one). The sandbox also prints a `[ui]` line for every notification the FPVTrackside screen would act on, so you can see what each call would refresh.
+
+To test event creation from a cold start, run `dotnet run --project ApiSandbox -- --selector --data ./selector-demo`. This starts with no event open and no demo races. Use an empty directory for the first run.
+
+1. Send `POST /api/v1/app/events` with `{"name":"Club Cup"}`. Save the returned `id`.
+2. Send `POST /api/v1/app/events/{id}/open`. The selector hands its port to the event server. Retry `GET /api/v1` until `eventId` matches.
+3. Send your pilots and heats to `POST /api/v1/meeting/sync`. To select another event, restart the sandbox with the same options.
 
 ## 3. Conventions
 
@@ -95,7 +101,7 @@ Send `{}` or at least `Content-Length: 0`. .NET's HTTP server rejects a POST tha
 |---|---|
 | **Seeder** | Seeder's stages: create them, send their races to FPVTrackside, enter, reset and lock stage results. |
 | **Operator** | The event: pilots, rounds, races, laps and lap corrections, race control, sound, OBS scenes/triggers, the on-screen view, meeting sync — plus everything Seeder can do. |
-| **Admin** | Everything: also settings, OBS setup, menu commands, opening other events, and web users. |
+| **Admin** | Everything: also settings, OBS setup, menu commands, creating and opening events, and web users. |
 
 Each endpoint's role is listed in the console (`/api/v1/docs`).
 
@@ -265,6 +271,7 @@ A **meeting plan** lists pilots, then rounds each with their races in running or
 * Pilots are matched by externalId, then by name (the match then takes the externalId); missing ones are created and added to the event; names, details and default channels are updated.
 * Rounds and races are matched by externalId and created when missing; a pending race's line-up and target laps are updated when they differ.
 * **A race that has started or finished is never changed** — it comes back as `locked`. So the plan can be re-sent at any time during the meeting, e.g. after every result, and only the races not yet run follow it.
+* `addOnly: true` adds missing pilots, rounds and races without undoing the race director's edits. A pilot matched by name keeps their externalId. Can't be combined with `removeMissing: true`.
 * `removeMissing: true` deletes races that have an externalId, haven't been run and aren't in the plan (e.g. a race the other system no longer needs). Races without an externalId — ones the race director added by hand — are never touched.
 * `dryRun: true` reports what would change and changes nothing.
 
@@ -273,7 +280,7 @@ The response lists every pilot, round and race with its FPVTrackside `id` and wh
 To pull results back, read `GET /meeting` (or `GET /races?state=finished`) and match races by `externalId`.
 
 ### Interface
-Everything on the FPVTrackside screen. These need the FPVTrackside window (the sandbox answers `501 not_available`).
+The sandbox can list and create events. With `--selector` it can also open the first event. The other calls here need the FPVTrackside window (the sandbox answers `501 not_available`).
 
 | | | |
 |---|---|---|
@@ -286,7 +293,8 @@ Everything on the FPVTrackside screen. These need the FPVTrackside window (the s
 | `GET /app/commands` | | Every command by name: race buttons, tabs, scenes, view switches, sounds, OBS, settings dialogs, new windows, web pages, data actions |
 | `POST /app/commands/{name}` | W | Run one (e.g. `tab-lapcount`, `scene-raceresults`, `announce-race`, `open-timing-settings`, `window-replay`). Handy for a Stream Deck: one URL, no body |
 | `GET /app/events` | | The events FPVTrackside has |
-| `POST /app/events/{id}/open` | W | Switch to another event |
+| `POST /app/events` | W | Create without opening (201). Supply `name`. Omitted `start`, `eventType`, `laps`, `raceLengthSeconds` and `channels` use the *New Event* defaults. Send the same optional `id` (GUID) again to get the existing event unchanged (200) |
+| `POST /app/events/{id}/open` | W | Switch to another event. Refused (409) during the countdown or while a race is running |
 | `POST /app/event-selector` · `/app/restart` | W | Back to event selection / reload the event |
 
 The commands marked `raceControl` in the list (start, stop, reset, delete…) need *Web & API Server race controls enabled*, like `/race-control/*`.

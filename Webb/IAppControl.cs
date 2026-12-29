@@ -6,8 +6,12 @@ using System.Threading.Tasks;
 
 namespace Webb
 {
-    // Opens an event. All the REST API can ask of the event selection screen;
-    // the event screen does the rest of IAppControl too.
+    public interface IEventSelector : IEventOpener
+    {
+        Tools.Profile Profile { get; }
+        void EventCreated(SimpleEvent ev);
+    }
+
     public interface IEventOpener
     {
         // Disposes the web server, so the API calls it after the response has gone.

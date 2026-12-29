@@ -15,7 +15,7 @@ using Webb;
 
 namespace UI
 {
-    public class EventSelectorLayer : CompositorLayer, IEventOpener
+    public class EventSelectorLayer : CompositorLayer, IEventSelector
     {
         public event Action<BaseObjectEditorNode<SimpleEvent>> OnOK;
 
@@ -53,7 +53,7 @@ namespace UI
             }
         }
 
-        // Lets the REST API list and open events from this screen. It
+        // Lets the REST API list, create and open events from this screen. It
         // stops with the layer, freeing the port for the event's own web server.
         public void StartWebServer(PlatformTools platformTools)
         {
@@ -67,6 +67,13 @@ namespace UI
             {
                 Logger.HTTP.LogException(this, e);
             }
+        }
+
+        public Profile Profile => Editor.Profile;
+
+        public void EventCreated(SimpleEvent ev)
+        {
+            Editor.AddCreatedEvent(ev);
         }
 
         public void OpenEvent(Guid eventId)

@@ -19,7 +19,7 @@ namespace Webb.Api
                 "Event, channels, pilots, rounds and every race with its line-up, laps and results, plus the selected race. `?laps=false` leaves laps and results out. Everything carries its externalId, so a caller can match it to its own records.",
                 query: new[] { "laps" });
             Write("POST", "meeting/sync", tag, "Create or update the meeting from a plan", typeof(MeetingPlanRequest), typeof(MeetingSyncResultDto), Sync,
-                "Idempotent: send the same plan again and nothing changes. Pilots, rounds and races are matched by `externalId` (a pilot also by name, which then takes the externalId). Missing ones are created, changed ones updated. A race that has started or finished is never touched — it is reported as `locked`. With `removeMissing: true`, races that have an externalId, haven't been run and aren't in the plan are deleted. With `dryRun: true` nothing changes and the result says what would.");
+                "Pilots, rounds and races are matched by `externalId`, pilots also by name. Missing ones are created, changed ones updated. With `addOnly: true`, existing ones are left alone. Started or finished races are always reported as `locked`. With `removeMissing: true`, unrun races with an externalId missing from the plan are deleted. Use `dryRun: true` to see what would change.");
             Write("PATCH", "races/{raceId}", "Races", "Change a race's external ID or target laps", typeof(RacePatchRequest), typeof(RaceDto), PatchRace);
             Write("PUT", "event/channels", "Event", "Set the event's channels", typeof(ChannelsRequest), typeof(EventDto), SetChannels,
                 "Labels (`R1`), frequencies (`5658`) or IDs, in the order to use. FPVTrackside reloads the event to apply new channels, so the API is unavailable for a few seconds afterwards. Refused (409) while a race is running.");
@@ -90,16 +90,13 @@ namespace Webb.Api
             return ToDto(race);
         }
 
-        private object SetChannels(ApiRequest r)
+        private static Channel[] ParseChannels(List<string> references)
         {
-            ChannelsRequest body = r.BodyAs<ChannelsRequest>();
-            if (body.Channels == null || body.Channels.Count == 0)
+            if (references == null || references.Count == 0)
                 throw ApiException.BadRequest("'channels' needs at least one channel");
-            if (RaceManager.RaceRunning)
-                throw ApiException.Conflict("a race is running");
 
             List<Channel> channels = new List<Channel>();
-            foreach (string c in body.Channels)
+            foreach (string c in references)
             {
                 Channel ch = ResolveChannel(c, Channel.AllChannels);
                 if (ch == null)
@@ -108,14 +105,23 @@ namespace Webb.Api
                     throw ApiException.BadRequest(ch.GetBandChannelText() + " is listed twice");
                 channels.Add(ch);
             }
+            return channels.ToArray();
+        }
 
+        private object SetChannels(ApiRequest r)
+        {
+            ChannelsRequest body = r.BodyAs<ChannelsRequest>();
+            if (body.Channels?.Count > 0 && RaceManager.RaceRunning)
+                throw ApiException.Conflict("a race is running");
+
+            Channel[] channels = ParseChannels(body.Channels);
             Event ev = eventManager.Event;
             bool same = ev.Channels != null && ev.Channels.SequenceEqual(channels);
             if (!same)
             {
                 using (RaceLib.IDatabase db = RaceLib.DatabaseFactory.Open(eventManager.EventId))
                 {
-                    ev.Channels = channels.ToArray();
+                    ev.Channels = channels;
                     db.Update(ev);
                 }
                 Log("channels set " + string.Join(",", channels.Select(c => c.GetBandChannelText())));
@@ -153,8 +159,9 @@ namespace Webb.Api
             ValidatePlan(plan);
 
             // Pilots first, so race line-ups can name them as ext:<id>.
+            var addOnlyMatches = plan.AddOnly ? new Dictionary<string, Pilot>(StringComparer.OrdinalIgnoreCase) : null;
             foreach (PlanPilot pp in plan.Pilots ?? new List<PlanPilot>())
-                result.Pilots.Add(SyncPilot(pp, dry));
+                result.Pilots.Add(SyncPilot(pp, dry, addOnlyMatches));
 
             HashSet<int> planned = new HashSet<int>();
             foreach (PlanRound pr in plan.Rounds ?? new List<PlanRound>())
@@ -170,7 +177,7 @@ namespace Webb.Api
                         ApplyRound(round, pr.Name, pr.ExternalId);
                     }
                 }
-                else
+                else if (!plan.AddOnly)
                 {
                     if (pr.Name != null && pr.Name.Trim() != (round.Name ?? ""))
                     {
@@ -186,7 +193,7 @@ namespace Webb.Api
                 foreach (PlanRace race in pr.Races ?? new List<PlanRace>())
                 {
                     planned.Add(race.ExternalId);
-                    result.Races.Add(SyncRace(race, round, pr.ExternalId, dry));
+                    result.Races.Add(SyncRace(race, round, dry, addOnlyMatches));
                 }
             }
 
@@ -213,6 +220,9 @@ namespace Webb.Api
         // Everything checked before anything changes, so a bad plan changes nothing.
         private void ValidatePlan(MeetingPlanRequest plan)
         {
+            if (plan.AddOnly && plan.RemoveMissing)
+                throw ApiException.BadRequest("addOnly and removeMissing can't both be true");
+
             HashSet<int> pilotIds = new HashSet<int>();
             HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (PlanPilot p in plan.Pilots ?? new List<PlanPilot>())
@@ -272,7 +282,7 @@ namespace Webb.Api
             }
         }
 
-        private SyncItemDto SyncPilot(PlanPilot pp, bool dry)
+        private SyncItemDto SyncPilot(PlanPilot pp, bool dry, Dictionary<string, Pilot> addOnlyMatches)
         {
             string name = pp.Name.Trim();
             Pilot pilot = eventManager.Event.Pilots.FirstOrDefault(p => p.ExternalID == pp.ExternalId)
@@ -289,6 +299,14 @@ namespace Webb.Api
                 using (RaceLib.IDatabase db = RaceLib.DatabaseFactory.Open(eventManager.EventId))
                     db.Update(pilot);
                 return new SyncItemDto { ExternalId = pp.ExternalId, Id = pilot.ID, Action = "created", Message = name };
+            }
+
+            if (addOnlyMatches != null)
+            {
+                // New heats can use the plan's name or ID without changing either on the pilot.
+                addOnlyMatches[name] = pilot;
+                addOnlyMatches["ext:" + pp.ExternalId] = pilot;
+                return new SyncItemDto { ExternalId = pp.ExternalId, Id = pilot.ID, Action = "unchanged", Message = pilot.Name };
             }
 
             if (!string.Equals(pilot.Name, name, StringComparison.Ordinal)
@@ -327,12 +345,15 @@ namespace Webb.Api
             if (pp.PracticePilot.HasValue) pilot.PracticePilot = pp.PracticePilot.Value;
         }
 
-        private SyncItemDto SyncRace(PlanRace pr, Round round, int roundExternalId, bool dry)
+        private SyncItemDto SyncRace(PlanRace pr, Round round, bool dry, Dictionary<string, Pilot> addOnlyMatches)
         {
             Race race = RaceManager.Races.FirstOrDefault(x => x.Valid && x.ExternalID == pr.ExternalId);
 
             if (race != null && (race.Started || race.Ended || race.Running || (race == RaceManager.CurrentRace && RaceManager.PreRaceStartDelay)))
                 return new SyncItemDto { ExternalId = pr.ExternalId, Id = race.ID, Action = "locked", Message = "already run (" + RaceState(race) + "); left as it is" };
+
+            if (race != null && addOnlyMatches != null)
+                return new SyncItemDto { ExternalId = pr.ExternalId, Id = race.ID, Action = "unchanged", Message = race.RaceName };
 
             if (race != null && round != null && race.Round != round)
                 return new SyncItemDto { ExternalId = pr.ExternalId, Id = race.ID, Action = "conflict", Message = "it is in another round; delete it or move it in FPVTrackside first" };
@@ -344,7 +365,7 @@ namespace Webb.Api
                 return new SyncItemDto { ExternalId = pr.ExternalId, Id = race.ID, Action = LineupDiffers(race, pr) || (pr.TargetLaps.HasValue && pr.TargetLaps != race.TargetLaps) ? "updated" : "unchanged" };
             }
 
-            List<Tuple<Pilot, Channel>> lineup = Lineup(pr.Pilots);
+            List<Tuple<Pilot, Channel>> lineup = Lineup(pr.Pilots, addOnlyMatches);
             if (race == null)
             {
                 race = RaceManager.AddRaceToRound(round);
@@ -438,6 +459,7 @@ namespace Webb.Api
     {
         [Doc("Pilots to have in the event.")] public List<PlanPilot> Pilots { get; set; }
         [Doc("Rounds, each with its races in running order.")] public List<PlanRound> Rounds { get; set; }
+        [Doc("Only add missing pilots, rounds and races. Can't be used with removeMissing.")] public bool AddOnly { get; set; }
         [Doc("Delete races that have an externalId, haven't been run and aren't in this plan.")] public bool RemoveMissing { get; set; }
         [Doc("Change nothing; report what would change.")] public bool DryRun { get; set; }
     }

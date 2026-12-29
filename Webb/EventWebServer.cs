@@ -68,11 +68,11 @@ namespace Webb
         }
 
         // For the event selection screen: no event is open, so the API can only
-        // list and open events, and manage web users.
-        public EventWebServer(string eventStorageLocation, Action<Action> invokeOnUIThread, IEventOpener eventOpener)
+        // list, create and open events, and manage web users.
+        public EventWebServer(string eventStorageLocation, Action<Action> invokeOnUIThread, IEventSelector selector)
             : this(eventStorageLocation, new ToolColor[0])
         {
-            RestApi = new Api.RestApi(invokeOnUIThread, eventOpener);
+            RestApi = new Api.RestApi(invokeOnUIThread, selector);
         }
 
         private EventWebServer(string eventStorageLocation, IEnumerable<ToolColor> channelColors)

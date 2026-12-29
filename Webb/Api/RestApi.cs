@@ -29,7 +29,7 @@ namespace Webb.Api
 
         // Null on the event selection screen: only routes that don't need an event run.
         private readonly EventManager eventManager;
-        private readonly IEventOpener eventOpener;
+        private readonly IEventSelector selector;
         private readonly IRaceControl raceControl;
         private readonly Action<Action> invokeOnUIThread;
         private readonly ApiRouter router = new ApiRouter();
@@ -54,7 +54,6 @@ namespace Webb.Api
             this.eventManager = eventManager;
             this.raceControl = raceControl;
             this.app = appControl;
-            this.eventOpener = appControl;
             this.soundManager = soundManager;
             this.invokeOnUIThread = invokeOnUIThread;
             stages = new StageService(eventManager, eventDirectory ?? (() => null), invokeOnUIThread);
@@ -62,10 +61,10 @@ namespace Webb.Api
         }
 
         // For the event selection screen, with no event open.
-        public RestApi(Action<Action> invokeOnUIThread, IEventOpener eventOpener)
+        public RestApi(Action<Action> invokeOnUIThread, IEventSelector selector)
         {
             this.invokeOnUIThread = invokeOnUIThread;
-            this.eventOpener = eventOpener;
+            this.selector = selector;
             Register();
         }
 
@@ -365,12 +364,12 @@ namespace Webb.Api
                 "GET settings", "GET settings/{group}",
                 "GET obs/config", "PUT obs/config",
                 "POST app/commands/{name}",
-                "POST app/events/{eventId}/open", "POST app/event-selector", "POST app/restart",
+                "POST app/events", "POST app/events/{eventId}/open", "POST app/event-selector", "POST app/restart",
             };
             // These also work on the event selection screen.
             HashSet<string> withoutEvent = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "GET ", "GET app/events", "POST app/events/{eventId}/open",
+                "GET ", "GET app/events", "POST app/events", "POST app/events/{eventId}/open",
             };
             foreach (ApiRoute route in router.Routes)
             {
@@ -856,12 +855,18 @@ namespace Webb.Api
             return ToDto(race);
         }
 
-        private List<Tuple<Pilot, Channel>> Lineup(IEnumerable<RacePilotRequest> seats)
+        private List<Tuple<Pilot, Channel>> Lineup(IEnumerable<RacePilotRequest> seats, Dictionary<string, Pilot> matches = null)
         {
             List<Tuple<Pilot, Channel>> lineup = new List<Tuple<Pilot, Channel>>();
             foreach (RacePilotRequest seat in seats ?? Enumerable.Empty<RacePilotRequest>())
             {
-                Pilot pilot = PilotRef(seat?.Pilot, true);
+                Pilot pilot = null;
+                if (matches != null)
+                {
+                    string key = TryExternalRef(seat.Pilot, out int ext) ? "ext:" + ext : seat.Pilot.Trim();
+                    matches.TryGetValue(key, out pilot);
+                }
+                pilot ??= PilotRef(seat?.Pilot, true);
                 if (lineup.Any(x => x.Item1 == pilot))
                     throw ApiException.BadRequest(pilot.Name + " is listed twice");
 

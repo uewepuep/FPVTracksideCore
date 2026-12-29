@@ -49,8 +49,11 @@ namespace UI.Tests
             return ev;
         }
 
-        private sealed class Opener : IEventOpener
+        private sealed class Opener : IEventSelector
         {
+            public Profile Profile { get; init; }
+            public readonly List<SimpleEvent> Created = new();
+            public void EventCreated(SimpleEvent ev) => Created.Add(ev);
             public readonly TaskCompletionSource<Guid> Opened = new TaskCompletionSource<Guid>();
             public void OpenEvent(Guid eventId) { Opened.TrySetResult(eventId); }
         }
@@ -96,12 +99,103 @@ namespace UI.Tests
                 Assert.Empty(opened);
                 selector.Open(next.ID);
                 Assert.Equal(new[] { next.ID }, opened);
+
+                var created = AddEvent("Created via API");
+                selector.AddCreatedEvent(new SimpleEvent(created));
+                Assert.Equal(next.ID, selector.Selected.ID);
+                selector.Open(created.ID);
+                Assert.Equal(new[] { next.ID, created.ID }, opened);
             }
             finally
             {
                 current.SetValue(null, theme);
                 instance.SetValue(null, settings);
             }
+        }
+
+        private static async Task StartServer(EventWebServer server, Uri address)
+        {
+            server.Url = address.ToString();
+            Assert.True(server.Start());
+            for (int i = 0; i < 100 && !server.Listening; i++)
+                await Task.Delay(50);
+            Assert.True(server.Listening);
+        }
+
+        [Fact]
+        public async Task CreateFromSelectorOpenAndSyncHeats()
+        {
+            var profile = new Profile(data, "Club");
+            var channels = new[] { Channel.RaceBand[0], Channel.RaceBand[2] };
+            Channel.Write(profile, channels);
+            Timing.TimingSystemSettings.Write(profile, new Timing.TimingSystemSettings[] {
+                new Timing.DummySettings { Role = Timing.TimingSystemRole.Primary, GenerateRandomLaps = false }
+            });
+            var opener = new Opener { Profile = profile };
+            var address = new Uri("http://localhost:" + FreePort() + "/");
+            using var http = new HttpClient { BaseAddress = address, Timeout = TimeSpan.FromSeconds(10) };
+            var id = Guid.NewGuid();
+            const string events = "api/v1/app/events";
+            using (var selector = new EventWebServer(null, null, opener))
+            {
+                await StartServer(selector, address);
+                var request = $$"""{"id":"{{id}}","name":"Club Cup"}""";
+                var create = await http.PostAsync(events, new StringContent(request));
+                Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+                var item = JObject.Parse(await create.Content.ReadAsStringAsync());
+                Assert.Equal(id, (Guid)item["id"]);
+                Assert.False((bool)item["open"]);
+                var retry = await http.PostAsync(events, new StringContent(request));
+                Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+                Assert.Equal(id, Assert.Single(opener.Created).ID);
+                Assert.Single(JArray.Parse(await http.GetStringAsync(events)));
+                Assert.Null((string)JObject.Parse(await http.GetStringAsync("api/v1"))["eventId"]);
+                Assert.False(opener.Opened.Task.IsCompleted);
+
+                var open = await http.PostAsync(events + "/" + id + "/open", new StringContent("{}"));
+                Assert.Equal(HttpStatusCode.OK, open.StatusCode);
+                Assert.Equal(id, await opener.Opened.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            }
+
+            using var manager = new EventManager(profile);
+            ApiSandbox.DemoEvent.Load(manager, id);
+            Assert.Equal(channels, manager.Channels);
+            using var server = new EventWebServer(manager, null, null, Array.Empty<ToolColor>(), Path.Combine(data.FullName, "events"),
+                appControl: new EventLayerAppControl(null));
+            await StartServer(server, address);
+            Assert.Equal(id, (Guid)JObject.Parse(await http.GetStringAsync("api/v1"))["eventId"]);
+
+            async Task<int> Sync(string plan)
+            {
+                var result = await http.PostAsync("api/v1/meeting/sync", new StringContent(plan));
+                var body = await result.Content.ReadAsStringAsync();
+                Assert.True(result.IsSuccessStatusCode, body);
+                return (int)JObject.Parse(body)["changed"];
+            }
+
+            Assert.Equal(3, await Sync("""
+                {"pilots":[{"externalId":101,"name":"Jo","channel":"R1"}],
+                 "rounds":[{"externalId":901,"name":"Qualifying","races":[
+                    {"externalId":501,"pilots":[{"pilot":"ext:101","channel":"R1"}]}]}]}
+                """));
+            var heat = manager.RaceManager.Races.Single(r => r.ExternalID == 501);
+            manager.RoundManager.RenameRound(heat.Round, "Morning");
+            const string next = """
+                {"addOnly":true,"rounds":[{"externalId":901,"name":"Qualifying","races":[
+                  {"externalId":502,"pilots":[{"pilot":"ext:101","channel":"R3"}]}]}]}
+                """;
+            Assert.Equal(1, await Sync(next));
+            Assert.Equal(0, await Sync(next));
+            var second = manager.RaceManager.Races.Single(r => r.ExternalID == 502);
+            Assert.Equal("Morning", second.Round.Name);
+            Assert.Same(heat.Pilots.Single(), second.Pilots.Single());
+
+            manager.RaceManager.SetRace(heat);
+            manager.RaceManager.PreRaceStart();
+            Assert.True(manager.RaceManager.PreRaceStartDelay);
+            var switchEvent = await http.PostAsync(events + "/" + id + "/open", new StringContent("{}"));
+            Assert.Equal(HttpStatusCode.Conflict, switchEvent.StatusCode);
+            manager.RaceManager.CancelRaceStart(false);
         }
 
         [Fact]
