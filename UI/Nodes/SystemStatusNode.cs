@@ -681,6 +681,13 @@ namespace UI.Nodes
                 return;
             }
 
+            if (!eventWebServer.Listening)
+            {
+                Tint = Color.Gray;
+                SetStatus("Can't start", false);
+                return;
+            }
+
             Tint = Theme.Current.RightControls.Text.XNA;
 
             int users = ApiUsers.ActiveUsers(TimeSpan.FromMinutes(1));

@@ -308,6 +308,11 @@ namespace UI
 
             LayerStack.AddAbove<BackgroundLayer>(eventSelector);
             eventSelector.OnOK += EventSelected;
+
+            if (ApplicationProfileSettings.Instance.HTTPServer)
+            {
+                eventSelector.StartWebServer(PlatformTools);
+            }
         }
 
         protected virtual EventSelectorEditor CreateEventSelectorEditor()
@@ -466,6 +471,7 @@ namespace UI
                     }
 
                     eventLayer.Root.Alpha = 1;
+                    eventLayer.StartWebServer();
                 }
             });
         }

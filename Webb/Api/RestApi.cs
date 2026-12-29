@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Tools;
 using Webb.Seeder;
@@ -26,7 +27,9 @@ namespace Webb.Api
         public const string Prefix = "api/v1";
         public const int Version = 1;
 
+        // Null on the event selection screen: only routes that don't need an event run.
         private readonly EventManager eventManager;
+        private readonly IEventSelector selector;
         private readonly IRaceControl raceControl;
         private readonly Action<Action> invokeOnUIThread;
         private readonly ApiRouter router = new ApiRouter();
@@ -34,6 +37,10 @@ namespace Webb.Api
         public ApiRouter Router { get { return router; } }
 
         private RaceManager RaceManager { get { return eventManager.RaceManager; } }
+
+        // Cancelled when the web server stops. The UI thread waits for the server
+        // to stop, so a call waiting for the UI thread has to give up first.
+        public CancellationToken Stopping { get; set; }
 
         // How long a call waits for the UI thread before answering 503.
         public static TimeSpan UIThreadTimeout = TimeSpan.FromSeconds(15);
@@ -50,6 +57,14 @@ namespace Webb.Api
             this.soundManager = soundManager;
             this.invokeOnUIThread = invokeOnUIThread;
             stages = new StageService(eventManager, eventDirectory ?? (() => null), invokeOnUIThread);
+            Register();
+        }
+
+        // For the event selection screen, with no event open.
+        public RestApi(Action<Action> invokeOnUIThread, IEventSelector selector)
+        {
+            this.invokeOnUIThread = invokeOnUIThread;
+            this.selector = selector;
             Register();
         }
 
@@ -121,6 +136,7 @@ namespace Webb.Api
                 req.Params = captured;
                 req.Status = route.SuccessStatus;
                 req.Caller = route.Role > ApiRole.None ? ApiAuth.Require(context, route.Role) : ApiAuth.Identify(context);
+                RequireEvent(route);
 
                 result = route.OffUIThread ? route.Handler(req) : OnUIThread(() => route.Handler(req));
 
@@ -150,14 +166,31 @@ namespace Webb.Api
             return true;
         }
 
+        public void RequireEvent(ApiRoute route)
+        {
+            if (eventManager == null && route.NeedsEvent)
+                throw new ApiException(409, "no_event", "no event is open; open one with POST /" + Prefix + "/app/events/{eventId}/open");
+        }
+
+        private static ApiException StoppingError()
+        {
+            return new ApiException(503, "busy", "FPVTrackside is changing events; try again");
+        }
+
         private T OnUIThread<T>(Func<T> f)
         {
             if (invokeOnUIThread == null)
                 return f();
 
             TaskCompletionSource<T> tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken stopping = Stopping;
             invokeOnUIThread(() =>
             {
+                if (stopping.IsCancellationRequested)
+                {
+                    tcs.SetException(StoppingError());
+                    return;
+                }
                 try
                 {
                     tcs.SetResult(f());
@@ -170,9 +203,13 @@ namespace Webb.Api
 
             try
             {
-                if (!tcs.Task.Wait(UIThreadTimeout))
+                if (!tcs.Task.Wait((int)UIThreadTimeout.TotalMilliseconds, stopping))
                     throw new ApiException(503, "busy", "FPVTrackside did not respond in time; try again");
                 return tcs.Task.Result;
+            }
+            catch (OperationCanceledException)
+            {
+                throw StoppingError();
             }
             catch (AggregateException ae)
             {
@@ -183,13 +220,17 @@ namespace Webb.Api
             }
         }
 
-        private static object Await(Task<object> task)
+        private object Await(Task<object> task)
         {
             try
             {
-                if (!task.Wait(UIThreadTimeout))
+                if (!task.Wait((int)UIThreadTimeout.TotalMilliseconds, Stopping))
                     throw new ApiException(503, "busy", "no answer in time; try again");
                 return task.Result;
+            }
+            catch (OperationCanceledException)
+            {
+                throw StoppingError();
             }
             catch (AggregateException ae)
             {
@@ -325,10 +366,17 @@ namespace Webb.Api
                 "POST app/commands/{name}",
                 "POST app/events", "POST app/events/{eventId}/open", "POST app/event-selector", "POST app/restart",
             };
+            // These also work on the event selection screen.
+            HashSet<string> withoutEvent = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "GET ", "GET app/events", "POST app/events", "POST app/events/{eventId}/open",
+            };
             foreach (ApiRoute route in router.Routes)
             {
                 if (adminOnly.Contains(route.Method + " " + route.Template))
                     route.Role = ApiRole.Admin;
+                if (route.Tag == "Access" || withoutEvent.Contains(route.Method + " " + route.Template))
+                    route.NeedsEvent = false;
             }
 
             Examples(new Dictionary<string, string>
@@ -557,8 +605,8 @@ namespace Webb.Api
                 Product = "FPVTrackside",
                 Version = (Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly()).GetName().Version?.ToString(),
                 ApiVersion = Version,
-                EventId = eventManager.EventId,
-                EventName = eventManager.Event?.Name,
+                EventId = eventManager?.EventId,
+                EventName = eventManager?.Event?.Name,
                 CanWrite = r.Caller.Role > ApiRole.None,
                 Role = ApiAuth.RoleKey(r.Caller.Role),
                 SignedInAs = r.Caller.Name,

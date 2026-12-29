@@ -141,13 +141,13 @@ namespace UI
         public bool AutoSync { get; set; }
 
         [Category("Web")]
-        [DisplayName("Auto start HTTP Server")]
+        [DisplayName("Auto start Web & API Server")]
         [NeedsRestart]
         public bool HTTPServer { get; set; }
 
         [Category("Web")]
         [NeedsRestart]
-        [DisplayName("HTTP Server race controls enabled")]
+        [DisplayName("Web & API Server race controls enabled")]
         public bool HTTPServerRaceControl { get; set; }
 
 

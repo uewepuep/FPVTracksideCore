@@ -6,12 +6,24 @@ using System.Threading.Tasks;
 
 namespace Webb
 {
+    public interface IEventSelector : IEventOpener
+    {
+        Tools.Profile Profile { get; }
+        void EventCreated(SimpleEvent ev);
+    }
+
+    public interface IEventOpener
+    {
+        // Disposes the web server, so the API calls it after the response has gone.
+        void OpenEvent(Guid eventId);
+    }
+
     // What the REST API needs from the FPVTrackside window: the things only the
     // UI can do. Implemented in UI by EventLayerAppControl; every member is
     // called on the UI thread and does what the matching button, menu item or
     // shortcut does. Name matching, checks and errors are the API's job
     // (Webb/Api/AppApi.cs), so names passed in here are exact.
-    public interface IAppControl
+    public interface IAppControl : IEventOpener
     {
         // Tabs, by their button text, in order.
         IEnumerable<AppTabInfo> Tabs { get; }
@@ -73,8 +85,7 @@ namespace Webb
         IEnumerable<AppCommand> Commands { get; }
 
         // Leaving the event. These dispose the web server, so the API calls
-        // them after the response has gone.
-        void OpenEvent(Guid eventId);
+        // them after the response has gone (as with OpenEvent).
         void BackToEventSelector();
         void Restart();
     }

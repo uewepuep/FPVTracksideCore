@@ -21,6 +21,7 @@ namespace Webb
 {
     public class EventWebServer : IDisposable
     {
+        // Null on the event selection screen.
         private EventManager eventManager;
         private SoundManager soundManager;
         private IRaceControl raceControl;
@@ -29,10 +30,15 @@ namespace Webb
         private volatile bool running;
         public bool Running => running;
 
+        // False while running but unable to open the port, e.g. something else is using it.
+        public bool Listening => running && listener != null;
+
         // Every request, on the listener thread. Status displays flash on it.
         public event Action OnRequest;
 
-        private HttpListener listener;
+        private volatile HttpListener listener;
+        private readonly object listenerLock = new object();
+        private CancellationTokenSource stopping;
 
         public string Url { get; set; }
 
@@ -52,23 +58,44 @@ namespace Webb
         // touch from the web server's thread. Without one (tests, tools) calls
         // run inline.
         public EventWebServer(EventManager eventManager, SoundManager soundManager, IRaceControl raceControl, IEnumerable<Tools.ToolColor> channelColors, string eventStorageLocation = null, Action<Action> invokeOnUIThread = null, IAppControl appControl = null)
+            : this(eventStorageLocation, channelColors)
         {
-            CSSStyleSheet = new FileInfo(IOTools.ResolveFromWorkingDirectory("httpfiles", "style.css"));
             this.eventManager = eventManager;
             this.soundManager = soundManager;
             this.raceControl = raceControl;
+            RestApi = new Api.RestApi(eventManager, raceControl, invokeOnUIThread,
+                () => eventManager.EventId == Guid.Empty ? null : Path.Combine(EventsPath(), eventManager.EventId.ToString()), appControl, soundManager);
+        }
+
+        // For the event selection screen: no event is open, so the API can only
+        // list, create and open events, and manage web users.
+        public EventWebServer(string eventStorageLocation, Action<Action> invokeOnUIThread, IEventSelector selector)
+            : this(eventStorageLocation, new ToolColor[0])
+        {
+            RestApi = new Api.RestApi(invokeOnUIThread, selector);
+        }
+
+        private EventWebServer(string eventStorageLocation, IEnumerable<ToolColor> channelColors)
+        {
+            CSSStyleSheet = new FileInfo(IOTools.ResolveFromWorkingDirectory("httpfiles", "style.css"));
             this.eventStorageLocation = eventStorageLocation;
             Url = "http://localhost:8080/";
 
             if (!CSSStyleSheet.Exists)
             {
-                FileStream fileStream = CSSStyleSheet.Create();
-                fileStream.Dispose();
+                // Only somewhere for people to put their own styles, so carry on without it.
+                try
+                {
+                    FileStream fileStream = CSSStyleSheet.Create();
+                    fileStream.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    Logger.HTTP.LogException(this, ex);
+                }
             }
 
             ChannelColors = channelColors.ToArray();
-            RestApi = new Api.RestApi(eventManager, raceControl, invokeOnUIThread,
-                () => eventManager.EventId == Guid.Empty ? null : Path.Combine(EventsPath(), eventManager.EventId.ToString()), appControl, soundManager);
         }
 
         public void Dispose() 
@@ -103,6 +130,8 @@ namespace Webb
                     Stop();
                 }
 
+                stopping = new CancellationTokenSource();
+                RestApi.Stopping = stopping.Token;
                 running = true;
                 thread = new Thread(Run);
 
@@ -123,20 +152,43 @@ namespace Webb
         {
             while (Running)
             {
-                if (listener == null)
+                HttpListener current = listener;
+                if (current == null)
                 {
-                    CreateListener();
+                    try
+                    {
+                        current = CreateListener();
+                    }
+                    catch (Exception ex)
+                    {
+                        // Something else has the port, e.g. another FPVTrackside. Try again later.
+                        Logger.HTTP.LogException(this, ex);
+                        stopping.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+                        continue;
+                    }
+
+                    // Stop may have been called while the listener was starting.
+                    lock (listenerLock)
+                    {
+                        if (!running)
+                        {
+                            current.Abort();
+                            return;
+                        }
+                        listener = current;
+                    }
                 }
 
                 HttpListenerContext context;
                 try
                 {
-                    context = listener.GetContext();
+                    context = current.GetContext();
                 }
                 catch (Exception ex)
                 {
-                    Logger.HTTP.LogException(this, ex);
-                    listener.Abort();
+                    if (running)
+                        Logger.HTTP.LogException(this, ex);
+                    current.Abort();
                     listener = null;
                     continue;
                 }
@@ -157,8 +209,9 @@ namespace Webb
             }
         }
 
-        private void CreateListener()
+        private HttpListener CreateListener()
         {
+            HttpListener listener;
             try
             {
                 // Try open all interfaces first
@@ -178,6 +231,7 @@ namespace Webb
                 listener.Start();
                 Logger.HTTP.Log(this, "Listening on " + listener.Prefixes.FirstOrDefault());
             }
+            return listener;
         }
 
         private void HandleRequest(HttpListenerContext context)
@@ -245,7 +299,7 @@ namespace Webb
                 string content = "";
                 // Get the event storage location (passed in constructor or fall back to working directory)
                 string eventsPath = EventsPath();
-                DirectoryInfo eventRoot = new DirectoryInfo(Path.Combine(eventsPath, eventManager.Event.ID.ToString()));
+                DirectoryInfo eventRoot = new DirectoryInfo(Path.Combine(eventsPath, (eventManager?.Event?.ID ?? Guid.Empty).ToString()));
                 switch (action)
                 {
                     case "current":
@@ -255,7 +309,7 @@ namespace Webb
                         // race is still live (un-run or running); an already-finished race
                         // returns null so reviewing past results doesn't move "current".
                         {
-                            RaceLib.Race cur = eventManager.RaceManager.CurrentRace;
+                            RaceLib.Race cur = eventManager?.RaceManager.CurrentRace;
                             Guid? curId = (cur != null && !cur.Ended) ? (Guid?)cur.ID : null;
                             context.Response.ContentType = "application/json";
                             return Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new { CurrentRace = curId }));
@@ -325,6 +379,13 @@ namespace Webb
                 file = debugAdjustedFile;
             }
 #endif
+
+            if (eventManager == null && (!file.Exists || file.Name == "index.html"))
+            {
+                // Reloads, so a screen left on this page picks up the event once it opens.
+                context.Response.ContentType = "text/html";
+                return Encoding.ASCII.GetBytes("<!DOCTYPE html><html><head><title>FPVTrackside</title><meta http-equiv=\"refresh\" content=\"5\"><link rel=\"stylesheet\" href=\"/httpfiles/style.css\"></head><body><div class=\"content\"><h1>No event is open</h1></div></body></html>");
+            }
 
             if (!file.Exists)
             {
@@ -480,8 +541,12 @@ namespace Webb
 
         public bool Stop()
         {
-            running = false;
-            listener?.Abort();
+            stopping?.Cancel();
+            lock (listenerLock)
+            {
+                running = false;
+                listener?.Abort();
+            }
             thread?.Join();
 
             return true;

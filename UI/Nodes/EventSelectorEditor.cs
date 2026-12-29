@@ -445,6 +445,26 @@ namespace UI.Nodes
             return eve;
         }
 
+        // An API create must leave the selection and any pending edits alone.
+        public void AddCreatedEvent(SimpleEvent ev)
+        {
+            Objects.Add(ev);
+            RefreshList();
+        }
+
+        // Selects an event and presses Open.
+        public void Open(Guid eventId)
+        {
+            SimpleEvent eve = Objects.FirstOrDefault(e => e.ID == eventId);
+            if (eve == null)
+                return;
+
+            // Setting Selected would only take effect on the next draw.
+            DoSetSelected(eve);
+            if (Selected == eve)
+                OkButton_OnClick(null);
+        }
+
         private void Recover()
         {
             MouseMenu mouseMenu = new MouseMenu(this);

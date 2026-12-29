@@ -94,28 +94,29 @@ namespace Webb.Api
                 cmd.Run();
                 Log("command " + cmd.Name);
                 return AppState();
-            }, "Names come from GET /app/commands. Race-control commands need \"HTTP Server race controls enabled\". Commands that open a dialog show it on the FPVTrackside screen.");
+            }, "Names come from GET /app/commands. Race-control commands need \"Web & API Server race controls enabled\". Commands that open a dialog show it on the FPVTrackside screen.");
 
             // Events
             Get("app/events", ui, "List the events FPVTrackside has", typeof(EventListItemDto), r => Events(), array: true);
             Write("POST", "app/events", ui, "Create an event", typeof(EventCreateRequest), typeof(EventListItemDto), CreateEvent,
-                "Uses the New Event defaults and leaves the current event open. Reuse an `id` to get the existing event unchanged (200).", status: 201);
+                "Works from event selection too. Uses the New Event defaults without opening the event. Reuse an `id` to get the existing event unchanged (200).", status: 201);
             Write("POST", "app/events/{eventId}/open", ui, "Open another event", null, typeof(OkDto), r =>
             {
                 Guid id = r.GuidParam("eventId");
                 if (!Events().Any(e => e.Id == id))
                     throw ApiException.NotFound("event");
-                LeaveEvent(w => w.OpenEvent(id));
+                IEventOpener window = (IEventOpener)selector ?? App;
+                LeaveEvent(() => window.OpenEvent(id));
                 return new OkDto { Ok = true };
-            }, "Switching events restarts the web server, so the API is unavailable for a few seconds. Refused (409) during the countdown or while a race is running.");
+            }, "Also works on the event selection screen. Opening an event restarts the web server, so the API is unavailable for a few seconds: poll GET /api/v1 until `eventId` is this event. Refused (409) during the countdown or while a race is running.");
             Write("POST", "app/event-selector", ui, "Close the event and go back to event selection", null, typeof(OkDto), r =>
             {
-                LeaveEvent(w => w.BackToEventSelector());
+                LeaveEvent(App.BackToEventSelector);
                 return new OkDto { Ok = true };
-            }, "The web server stops with the event; nothing answers until an event is opened again on the FPVTrackside machine.");
+            }, "The API is unavailable for a few seconds, then answers again with no event open (if the web server is set to start automatically). Open one with POST /app/events/{eventId}/open.");
             Write("POST", "app/restart", ui, "Reload the event", null, typeof(OkDto), r =>
             {
-                LeaveEvent(w => w.Restart());
+                LeaveEvent(App.Restart);
                 return new OkDto { Ok = true };
             }, "Like saving a setting that needs a restart. The API is unavailable for a few seconds.");
 
@@ -586,16 +587,15 @@ namespace Webb.Api
         // Opening another event, the event selector and restarting all dispose
         // the web server answering this request, so they run a moment later,
         // after the response has been sent.
-        private void LeaveEvent(Action<IAppControl> action)
+        private void LeaveEvent(Action action)
         {
-            bool RaceActive() => RaceManager.RaceRunning || RaceManager.PreRaceStartDelay;
+            bool RaceActive() => eventManager != null && (RaceManager.RaceRunning || RaceManager.PreRaceStartDelay);
             if (RaceActive())
                 throw ApiException.Conflict("a race is running");
-            IAppControl window = App;
             void Leave()
             {
                 if (!RaceActive())
-                    action(window);
+                    action();
             }
             Task.Delay(500).ContinueWith(_ =>
             {
@@ -620,7 +620,7 @@ namespace Webb.Api
 
         private EventListItemDto ToDto(SimpleEvent e)
         {
-            return new EventListItemDto { Id = e.ID, Name = e.Name, Start = e.Start, Open = e.ID == eventManager.EventId };
+            return new EventListItemDto { Id = e.ID, Name = e.Name, Start = e.Start, Open = e.ID == eventManager?.EventId };
         }
 
         private object CreateEvent(ApiRequest r)
@@ -656,10 +656,12 @@ namespace Webb.Api
             if (body.RaceLengthSeconds.HasValue) ev.RaceLength = TimeSpan.FromSeconds(body.RaceLengthSeconds.Value);
             if (body.Channels != null) ev.Channels = ParseChannels(body.Channels);
 
-            if (!EventManager.CreateEvent(eventManager.Profile, ev))
+            if (!EventManager.CreateEvent(eventManager?.Profile ?? selector.Profile, ev))
                 throw new ApiException(500, "internal", "could not save the event");
             Log("event created " + ev.Name);
-            return ToDto(new SimpleEvent(ev));
+            var created = new SimpleEvent(ev);
+            selector?.EventCreated(created);
+            return ToDto(created);
         }
 
         private object Export(ApiRequest r)

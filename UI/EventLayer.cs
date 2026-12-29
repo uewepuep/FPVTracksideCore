@@ -306,11 +306,6 @@ namespace UI
 
             eventWebServer = new EventWebServer(EventManager, SoundManager, raceControl, Theme.Current.ChannelColors, ApplicationProfileSettings.Instance.EventStorageDirectory.FullName, a => PlatformTools.Invoke(a), new EventLayerAppControl(this));
 
-            if (ApplicationProfileSettings.Instance.HTTPServer)
-            {
-                eventWebServer.Start();
-            }
-
             if (eventWebServer.RestApi?.Stages != null)
             {
                 // Offered on empty rounds. Opening it starts the web server if it isn't running.
@@ -671,6 +666,15 @@ namespace UI
             OBSRemoteControlManager = new OBSRemoteControlManager(sceneManagerNode, TabbedMultiNode, EventManager);
 
             systemStatusNode.SetupStatuses(EventManager.RaceManager.TimingSystemManager, videoManager, SoundManager, OBSRemoteControlManager, sceneManagerNode.SubtitleNode, eventWebServer, menu => MenuButton.AddServerMenuItems(menu));
+        }
+
+        // Called once the event has loaded: until then there's no window for the API to work with.
+        public void StartWebServer()
+        {
+            if (ApplicationProfileSettings.Instance.HTTPServer && !eventWebServer.Running)
+            {
+                eventWebServer.Start();
+            }
         }
 
         public void ResumeRace()

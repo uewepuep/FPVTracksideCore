@@ -23,8 +23,16 @@ The API is served by FPVTrackside's existing web server.
 
 | Setting (Settings → Web) | What it does |
 |---|---|
-| **Auto start HTTP Server** | Starts the web server (and so the API) on port 8080. Needs a restart. |
-| **HTTP Server race controls enabled** | Allows race start/stop and race selection through the API (`/race-control/*`). Without it those return `403 race_control_disabled`; everything else still works. Needs a restart. |
+| **Auto start Web & API Server** | Starts the web server (and so the API) on port 8080, on the event selection screen as well as in an event. Needs a restart. |
+| **Web & API Server race controls enabled** | Allows race start/stop and race selection through the API (`/race-control/*`). Without it those return `403 race_control_disabled`; everything else still works. Needs a restart. |
+
+### With no event open
+
+On the event selection screen the API can list, create and open events and manage web users. Everything else returns `409 no_event`. To open an event from there:
+
+1. `GET /app/events` lists the events. To create one, send `POST /app/events` with `{"name":"Race Day"}` as Admin. It stays closed until you open it.
+2. `POST /app/events/{id}/open` opens one. The web server restarts, so calls fail for a few seconds.
+3. Poll `GET /api/v1` until `eventId` is that event (it is null while none is open).
 
 ## 2. Trying it without a venue: the sandbox
 
@@ -68,6 +76,7 @@ Every error is a JSON body plus an HTTP status:
 | 501 | `not_available` | Needs the FPVTrackside window, which this server doesn't have (the sandbox). |
 | 502 | `obs_unavailable` | OBS didn't answer. |
 | 405 | `method_not_allowed` | Wrong HTTP method; the `Allow` header lists the right ones. |
+| 409 | `no_event` | FPVTrackside is on the event selection screen; open an event first. |
 | 409 | `conflict` | Not possible right now (the race is running, a channel is taken, rules are locked…). |
 | 503 | `busy` | FPVTrackside didn't get to the request within 15 s. Safe to retry. |
 | 500 | `internal` | A bug — please report it with the request. |
@@ -223,7 +232,7 @@ Invalidations are recorded as `Marshall`. This is the call external lap-review t
 | `POST /race-control/stop` | W | End the running race |
 | `POST /race-control/cancel` | W | Cancel a start countdown |
 
-All of these need *HTTP Server race controls enabled*. Start can be refused (409) for the same reasons the Start button would be: no race selected, the race already ran (reset it first), no timing system ready. If FPVTrackside asks the race director to confirm something (e.g. more pilots than the timer supports), the question appears on the FPVTrackside screen and the API returns 409.
+All of these need *Web & API Server race controls enabled*. Start can be refused (409) for the same reasons the Start button would be: no race selected, the race already ran (reset it first), no timing system ready. If FPVTrackside asks the race director to confirm something (e.g. more pilots than the timer supports), the question appears on the FPVTrackside screen and the API returns 409.
 
 ### Meeting sync (driving FPVTrackside from another system)
 For a system that owns the meeting — the AUFPV platform through its dd-pits venue agent, a club database, a spreadsheet script — and wants FPVTrackside to match it.
@@ -282,7 +291,7 @@ The sandbox can list and create events. The other calls here need the FPVTracksi
 | `POST /app/events/{id}/open` | W | Switch to another event. Refused (409) during the countdown or while a race is running |
 | `POST /app/event-selector` · `/app/restart` | W | Back to event selection / reload the event |
 
-The commands marked `raceControl` in the list (start, stop, reset, delete…) need *HTTP Server race controls enabled*, like `/race-control/*`.
+The commands marked `raceControl` in the list (start, stop, reset, delete…) need *Web & API Server race controls enabled*, like `/race-control/*`.
 
 ### More race control
 | | | |
