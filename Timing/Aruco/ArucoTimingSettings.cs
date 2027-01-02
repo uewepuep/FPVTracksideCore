@@ -157,6 +157,16 @@ namespace Timing.Aruco
         // chibaron/fpv-gate-marker (474fc14), as d-practice-cam uses them.
 
         [Category("FGM")]
+        [DisplayName("FGM Scan Line Step (px)")]
+        [Description("FGM is looked for on every Nth pixel row of the detection frame. Smaller reads short (distant) markers better but costs more CPU. Only used when the Primary's Marker Type is FGM.")]
+        public int FgmLineStep { get; set; }
+
+        [Category("FGM")]
+        [DisplayName("FGM Min Scan Lines")]
+        [Description("A post marker must be found on at least this many scan lines in a row. Higher rejects more false matches, but distant markers need to be taller in the frame. Only used when the Primary's Marker Type is FGM.")]
+        public int FgmMinLines { get; set; }
+
+        [Category("FGM")]
         [DisplayName("FGM Min Size (%)")]
         [Description("Narrowest FGM (FpvGateMarker) accepted: the width of its black part as percent of the detection frame height. Lower reads the gate from further away, but lets smaller stripe patterns through. Min Marker Percent does not apply to the FGM gate. Only used when the Primary's Marker Type is FGM.")]
         public float FgmMinSizePercent { get; set; }
@@ -167,14 +177,9 @@ namespace Timing.Aruco
         public float FgmTolerance { get; set; }
 
         [Category("FGM")]
-        [DisplayName("FGM Scan Line Step (px)")]
-        [Description("FGM is looked for on every Nth pixel row of the detection frame. Smaller reads short (distant) markers better but costs more CPU. Only used when the Primary's Marker Type is FGM.")]
-        public int FgmLineStep { get; set; }
-
-        [Category("FGM")]
-        [DisplayName("FGM Min Scan Lines")]
-        [Description("A post marker must be found on at least this many scan lines in a row. Higher rejects more false matches, but distant markers need to be taller in the frame. Only used when the Primary's Marker Type is FGM.")]
-        public int FgmMinLines { get; set; }
+        [DisplayName("FGM Left/Right Size Ratio")]
+        [Description("How many times wider one post may look than the other. A gate seen at an angle has one post nearer and so larger: raise this when both posts are found (yellow and green boxes) but no blue gate box appears. Too high also times gates that are not flown through. 1 or more. Only used when the Primary's Marker Type is FGM.")]
+        public float FgmPairSize { get; set; }
 
         [Category("FGM")]
         [DisplayName("FGM Gate Center (%)")]
@@ -194,11 +199,12 @@ namespace Timing.Aruco
             MarkerThreshold = 2;
             FlickerLengthMs = 150;
             MinMarkerPercent = 0.1f;
-            FgmMinSizePercent = 4.0f;
-            FgmTolerance = 0.35f;
             FgmLineStep = 4;
             FgmMinLines = 3;
-            FgmCenterPercent = 100f / 3;
+            FgmMinSizePercent = 4.0f;
+            FgmTolerance = 0.35f;
+            FgmPairSize = 1.5f;
+            FgmCenterPercent = 33.33f;
             ErrorCorrectionRate = 0.6f;
             HybridDistanceThreshold = 20;
             UseMultiThreadDetection = true;

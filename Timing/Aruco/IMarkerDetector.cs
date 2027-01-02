@@ -31,7 +31,8 @@ namespace Timing.Aruco
         public double Tolerance = 0.35;          // stripe spacing error allowed, in modules
         public int LineStep = 4;                 // read every LineStep-th row
         public int MinLines = 3;                 // scan lines a post must be found on
-        public double CenterPercent = 100.0 / 3; // the gate's centre must be in this middle part of the frame width
+        public double PairSize = 1.5;            // left/right width ratio allowed
+        public double CenterPercent = 33.33;     // the gate's centre must be in this middle part of the frame width
     }
 
     /// <summary>

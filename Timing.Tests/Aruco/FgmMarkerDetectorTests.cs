@@ -197,14 +197,16 @@ namespace Timing.Tests.Aruco
             Assert.Equal(0.35, o.Tolerance);
             Assert.Equal(4, o.LineStep);
             Assert.Equal(3, o.MinLines);
-            Assert.Equal(100.0 / 3, o.CenterPercent, 6);
+            Assert.Equal(1.5, o.PairSize);
+            Assert.Equal(33.33, o.CenterPercent);
 
             var s = new ArucoTimingSettings();
             Assert.Equal(4.0f, s.FgmMinSizePercent);
             Assert.Equal(0.35f, s.FgmTolerance);
             Assert.Equal(4, s.FgmLineStep);
             Assert.Equal(3, s.FgmMinLines);
-            Assert.Equal(100f / 3, s.FgmCenterPercent);
+            Assert.Equal(1.5f, s.FgmPairSize);
+            Assert.Equal(33.33f, s.FgmCenterPercent);
         }
 
         [Fact]
@@ -225,6 +227,22 @@ namespace Timing.Tests.Aruco
         }
 
         [Fact]
+        public void GateAtAnAngle_IsInView_WhenPairSizeAllowsIt()
+        {
+            // The right post is nearer: 10 px modules against 5, about twice as wide.
+            byte[] bgra = White();
+            DrawPost(bgra, 130, Left, module: 5);
+            DrawPost(bgra, 290, Right, module: 10);
+
+            var found = Detect(new FgmMarkerDetector(), bgra);
+            Assert.Equal(1, Count(found, MarkerKind.FgmLeft));
+            Assert.Equal(1, Count(found, MarkerKind.FgmRight));
+            Assert.Equal(0, Count(found, MarkerKind.FgmGate));
+
+            Assert.Equal(1, Count(Detect(new FgmMarkerDetector(), bgra, new FgmOptions { PairSize = 2.5 }), MarkerKind.FgmGate));
+        }
+
+        [Fact]
         public void MinLines_IsTheSetting()
         {
             // 16 modules tall = 96 px = 24 scan lines at the default step of 4.
@@ -235,8 +253,8 @@ namespace Timing.Tests.Aruco
         [Fact]
         public void OutOfRangeSettings_AreClamped()
         {
-            var fgm = new FgmOptions { LineStep = 0, MinLines = 0, Tolerance = -1, CenterPercent = 0 };
-            // Clamped to step 1, 1 line, tolerance 0 (exact stripes, as drawn) and the middle 1%.
+            var fgm = new FgmOptions { LineStep = 0, MinLines = 0, Tolerance = -1, PairSize = 0, CenterPercent = 0 };
+            // Clamped to step 1, 1 line, tolerance 0 (exact stripes, as drawn), equal posts and the middle 1%.
             Detect(new FgmMarkerDetector(), Gate(), fgm);
         }
 

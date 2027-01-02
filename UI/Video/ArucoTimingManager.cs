@@ -447,6 +447,7 @@ namespace UI.Video
                         Tolerance = reference.FgmTolerance,
                         LineStep = reference.FgmLineStep,
                         MinLines = reference.FgmMinLines,
+                        PairSize = reference.FgmPairSize,
                         CenterPercent = reference.FgmCenterPercent,
                     },
                 };

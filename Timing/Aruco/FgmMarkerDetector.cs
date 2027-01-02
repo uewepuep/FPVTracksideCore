@@ -39,7 +39,6 @@ namespace Timing.Aruco
         private const int MaxGap = 1;            // unreadable scan lines allowed in a vertical chain
         private const double MinHeight = 0.7;    // vertical extent at least this times the width (rejects OSD text)
         private const double PairGap = 0.2;      // left-right gap at least this times the FGM width
-        private const double PairSize = 1.5;     // left/right width ratio within this factor
 
         private bool seen;
 
@@ -75,6 +74,7 @@ namespace Timing.Aruco
             int lineStep = Math.Max(1, o.LineStep);
             int minLines = Math.Max(1, o.MinLines);
             double tolerance = Math.Max(0, o.Tolerance);
+            double pairSize = Math.Max(1, o.PairSize);
             double center = Math.Min(100, Math.Max(1, o.CenterPercent)) / 100.0;
             // The FGM's black part must be at least this wide (MinSizePercent of the height).
             double minWidth = h * Math.Max(0, o.MinSizePercent) / 100.0;
@@ -98,7 +98,7 @@ namespace Timing.Aruco
             {
                 foreach (var r in rights)
                 {
-                    if (IsGate(l, r, w, center)) { gate = true; break; }
+                    if (IsGate(l, r, w, pairSize, center)) { gate = true; break; }
                 }
                 if (gate) break;
             }
@@ -323,10 +323,10 @@ namespace Timing.Aruco
         /// width <paramref name="w"/>. Rejects adjacent matches such as OSD characters, and gates only
         /// seen at the edge of the frame.
         /// </summary>
-        private static bool IsGate(Post left, Post right, int w, double center)
+        private static bool IsGate(Post left, Post right, int w, double pairSize, double center)
         {
             double wl = left.Width, wr = right.Width;
-            if (Math.Max(wl, wr) > PairSize * Math.Min(wl, wr))
+            if (Math.Max(wl, wr) > pairSize * Math.Min(wl, wr))
                 return false;
             if (right.X0 - left.X1 < PairGap * (wl + wr) / 2)
                 return false;
