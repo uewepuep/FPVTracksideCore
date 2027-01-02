@@ -68,5 +68,26 @@ namespace Timing.Tests.Aruco
             Assert.Empty(ArucoRoles.KeepSinglePrimary(new[] { split, primary }));
             Assert.Equal(TimingSystemRole.Primary, primary.Role);
         }
+
+        [Fact]
+        public void Fgm_IsPrimaryOnly_SplitsKeepArucoMarkers()
+        {
+            var primary = new ArucoTimingSettings { Role = TimingSystemRole.Primary, MarkerType = MarkerType.FGM, MarkerThreshold = 3 };
+            var split = new ArucoTimingSettings { Role = TimingSystemRole.Split, MarkerType = MarkerType.FGM, MarkerIds = "1" };
+
+            Assert.True(primary.IsFgm);
+            Assert.Equal("FGM", primary.MarkerLabel);
+            Assert.Equal(1, ArucoTimingSettings.ThresholdFor(primary, primary));
+
+            // A Split with FGM left over (e.g. demoted from Primary) still counts its ArUco IDs,
+            // on the FGM Primary's Marker Threshold.
+            Assert.False(split.IsFgm);
+            Assert.Equal("Marker 1", split.MarkerLabel);
+            Assert.Equal(3, ArucoTimingSettings.ThresholdFor(split, primary));
+
+            // Demoting the Primary turns FGM off for it.
+            primary.Role = TimingSystemRole.Split;
+            Assert.False(primary.IsFgm);
+        }
     }
 }

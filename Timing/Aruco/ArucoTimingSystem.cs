@@ -132,7 +132,7 @@ namespace Timing.Aruco
         public TimingSystemType Type => settings != null && settings.ValidationSeconds > 0 ? TimingSystemType.Video : TimingSystemType.Other;
         public bool Connected => true;
         public int MaxPilots => 32;
-        public string Name => "ArUco " + (settings?.MarkerIds ?? "-");
+        public string Name => "ArUco " + (settings?.IsFgm == true ? "FGM" : settings?.MarkerIds ?? "-");
 
         public ArucoTimingSettings ArucoSettings => settings;
 
@@ -184,7 +184,7 @@ namespace Timing.Aruco
         {
             get
             {
-                yield return new StatusItem() { StatusOK = true, Value = "Marker " + (settings?.MarkerIds ?? "-") };
+                yield return new StatusItem() { StatusOK = true, Value = settings?.MarkerLabel ?? "Marker -" };
                 if (detecting)
                     yield return new StatusItem() { StatusOK = true, Value = "Listen" };
             }
@@ -313,7 +313,7 @@ namespace Timing.Aruco
 
             if (RecordsWaveform)
             {
-                waveforms.Finish(settings?.MarkerThreshold ?? 0);
+                waveforms.Finish(ArucoTimingSettings.ThresholdFor(settings, settings));
             }
 
             return true;
@@ -416,7 +416,7 @@ namespace Timing.Aruco
 
         public RSSIWaveform GetWaveform(Guid raceId, Guid pilotId)
         {
-            return IsPrimary ? waveforms.Get(raceId, pilotId, settings?.MarkerThreshold ?? 0) : null;
+            return IsPrimary ? waveforms.Get(raceId, pilotId, ArucoTimingSettings.ThresholdFor(settings, settings)) : null;
         }
 
         // ArUco keeps its laps in FPVTrackside's own database - by the time the marshal editor

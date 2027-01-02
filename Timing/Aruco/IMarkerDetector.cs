@@ -16,6 +16,23 @@ namespace Timing.Aruco
         // Rejects sub-threshold candidates inside the detector (perimeter filter) so small
         // noise squares never reach decoding.
         public double MinMarkerPercent;
+
+        // The FGM detector's settings (see ArucoTimingSettings).
+        public FgmOptions Fgm = new FgmOptions();
+    }
+
+    /// <summary>
+    /// The FGM detector's settings. The defaults are those of fgm/detector.py in
+    /// chibaron/fpv-gate-marker (474fc14), as d-practice-cam uses them.
+    /// </summary>
+    public sealed class FgmOptions
+    {
+        public double MinSizePercent = 4.0;      // narrowest FGM, as percent of the frame height
+        public double Tolerance = 0.35;          // stripe spacing error allowed, in modules
+        public int LineStep = 4;                 // read every LineStep-th row
+        public int MinLines = 3;                 // scan lines a post must be found on
+        public double PairSize = 1.5;            // left/right width ratio allowed
+        public double CenterPercent = 33.33;     // the gate's centre must be in this middle part of the frame width
     }
 
     /// <summary>
