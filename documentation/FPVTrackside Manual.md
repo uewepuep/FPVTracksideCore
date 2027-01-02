@@ -26,6 +26,7 @@
       - [Placing the markers](#placing-the-markers)
       - [Marker size and layout](#marker-size-and-layout)
       - [Recommended video input](#recommended-video-input)
+      - [FGM (FpvGateMarker) on the Primary](#fgm-fpvgatemarker-on-the-primary)
       - [ArUco timing systems: Primary and Split](#aruco-timing-systems-primary-and-split)
       - [ArUco settings](#aruco-settings)
     - [Delta 5 / ZippyD](#delta-5-zippyd)
@@ -366,13 +367,103 @@ Split 2x2, each channel is 640x360. Detection runs at 480x360 per channel, so th
 
 #### FGM (FpvGateMarker) on the Primary
 
-The Primary can react to an FGM gate instead of ArUco markers: set its Marker Type to FGM. FGM ([FpvGateMarker](https://github.com/chibaron/fpv-gate-marker)) is a gate marked with striped left and right posts (or a round ring), and it is detected as one gate rather than as separate markers, so there are no IDs and the gate is "in view" while it is seen.
+The Primary (start/finish) can react to an FGM gate instead of ArUco markers. FGM ([FpvGateMarker](https://github.com/chibaron/fpv-gate-marker)), developed by chibaron, is a pair of markers with black and white vertical stripes, one on each side of the gate.
 
-- **Primary only.** Split timing systems always use ArUco markers, so sector gates keep working with an FGM Primary. They use the Primary's Marker Threshold and detection settings as before.
-- **Lighter.** FGM reads the video directly without OpenCV. With an FGM Primary and no Splits, ArUco detection does not run at all.
-- **In front of the drone.** The gate only comes into view when its centre is in the middle third of the frame (FGM Gate Center), so a gate only seen at the edge, far away or while flying past, is ignored.
-- Its settings are in the [FGM](#fgm) category. The defaults are those of FpvGateMarker, as used by [d-practice-cam](https://github.com/chibaron/d-practice-cam); Min Marker Percent does not apply to it.
-- Turn on Show Marker Box to check it: the left post is drawn yellow, the right post green and the gate blue.
+- **Good at catching fast laps.** FGM copes well with blur, so it can often be read in video too blurred for ArUco. It also copes well with the noise of analog video.
+- **Read from further away.** FGM can be recognised from relatively further away than ArUco.
+- **Weak against angled approaches.** The left and right markers are read as a pair. Approached at an angle, one looks larger than the other and the gate is harder to recognise. Put the gate where pilots fly through it straight on. Where an angled approach can't be avoided, raise FGM Left/Right Size Ratio or use ArUco.
+- **Easy to make.** Black tape on a white board is enough, or print it.
+- **Lighter.** FGM detection doesn't use OpenCV. With an FGM Primary and no Splits, ArUco detection does not run at all.
+- **Primary only.** FGM has no IDs, so one FGM gate can't be told from another. Use only one on the track, and use ArUco markers for the sector gates (Split).
+
+##### How FGM timing works
+
+1. The gate comes "in view" when the left and right markers are seen together with the gate's centre near the middle of the frame (FGM Gate Center).
+2. It stays in view while at least one of the two is seen, so a marker leaving the frame first on the way through is not a crossing.
+3. When both have been out of view for Flicker Length, the crossing is confirmed. It is timed at the moment the markers left view.
+
+Validation Time and Min Lap Time then apply as they do with ArUco.
+
+##### Making an FGM gate
+
+**Stripes.** The widths are ratios of one module, the width of a narrow stripe. The thick black stripe goes on the **outside** of the gate on both sides.
+
+| | From left to right (modules) |
+|---|---|
+| Left post | white 1 or more, **black 3**, white 1, **black 1**, white 1, **black 1**, white 1 or more |
+| Right post | white 1 or more, **black 1**, white 1, **black 1**, white 1, **black 3**, white 1 or more |
+
+![FGM stripe widths in modules; 1+ means 1 or more](images/fgm/fgm_widths.png)
+
+*Source: [FpvGateMarker](https://github.com/chibaron/fpv-gate-marker), © 2026 chibaron, [MIT License](images/fgm/LICENSE)*
+
+**Recommended size**
+
+| | Size |
+|---|---|
+| Narrow stripe (1 module) | **25 mm** |
+| Thick black stripe (3 modules) | 75 mm |
+| Width of each marker, including the white margins | **300 mm** |
+| Height | **900 mm** |
+
+Wider markers are read from further away. Taller ones can still be read when the quad is banked: up to about 45° at 16 modules high (400 mm here), and about 55° at twice that (800 mm).
+
+**Making it with tape**
+
+1. Prepare two white boards, 300 mm wide and 900 mm high.
+2. With 25 mm black tape, stick three strips side by side without gaps for the thick stripe.
+3. Leave a gap one strip wide and stick one strip, then do the same once more.
+4. Leave white on both outer sides, at least one strip wide. With the sizes above, about 60 mm remains on each side.
+5. Make the other board as a mirror image.
+
+Only the ratios are read, so small errors don't matter.
+
+![A gate made with black tape on white boards](images/fgm/fgm_tape_gate.jpg)
+
+*Source: [FpvGateMarker](https://github.com/chibaron/fpv-gate-marker), © 2026 chibaron, [MIT License](images/fgm/LICENSE).*
+
+**Printing it.** Print `marker_fgm_left.png` and `marker_fgm_right.png` from the [print folder of FpvGateMarker](https://github.com/chibaron/fpv-gate-marker/tree/main/print). Printed to fill a sheet of A3, the width comes out close to the recommended size; put two sheets one above the other to get close to the recommended height. Any size works as long as the proportions are kept. Use matte paper, mount it flat on a board and don't cut off the white margins.
+
+**Putting it on the gate**
+
+- **Place the gate where pilots approach it straight on**, such as part-way along a straight. Avoid places just after a turn, where the approach tends to be angled. This is the opposite of ArUco markers, which are best where pilots slow down.
+- **Left marker on the left post, right marker on the right post**, stripes vertical. Swapped, they are not recognised as a gate.
+- **Make both the same size** and face them towards the approaching quads.
+- **Mount them at a height where both are near the middle of the frame** on approach.
+- **Nothing on the back.** With see-through material such as thin cloth, block the stripes from showing through: seen from behind they make the same pattern and are recognised as a gate.
+- **Avoid glare and backlight.** A black material that reflects little light, such as felt, works well.
+
+**Round gates.** FpvGateMarker also has a printable ring for round gates, but it is not recommended if you are trying FGM for the first time. The stripes have to fit within the ring and can't be made wide, so it is hard to read from a distance or at speed.
+
+##### Setting up and checking
+
+1. In Timing Settings, add ArUco (Video Marker) and set its Role to Primary.
+2. Set **Marker Type** to **FGM**. Marker IDs, Marker Threshold and Min Marker Percent don't apply to the FGM gate; Splits still use the Primary's Marker Threshold and detection settings.
+3. Turn on **Show Marker Box**.
+4. Move a quad towards the gate and watch the boxes on its video.
+
+| Box | Meaning |
+|---|---|
+| Yellow | Left marker found |
+| Green | Right marker found |
+| Blue | The gate is in view; a crossing is recorded once it leaves view |
+
+| Problem | What to do |
+|---|---|
+| No boxes | Check the stripe order and the white margins, and make the markers larger. If they only fail far away, lower FGM Min Size. |
+| Yellow and green but no blue, approaching at an angle | Raise FGM Left/Right Size Ratio from 1.5 a little at a time. |
+| Yellow and green but no blue, with the gate near the edge of the frame | Raise FGM Gate Center. |
+| Yellow on the right, green on the left and no blue | The markers are on the wrong posts. Swap them. |
+| Only one of the two is found | Check the other marker's stripes, direction and glare. |
+| Gates that were not flown through are timed | Lower FGM Left/Right Size Ratio or FGM Gate Center, or block the line of sight with a screen. |
+| OSD characters are taken as a marker | Lower FGM Stripe Tolerance or raise FGM Min Scan Lines. |
+| One pass is recorded twice | Raise Flicker Length. |
+
+The FGM settings are listed under [FGM](#fgm) below. Their defaults are those of FpvGateMarker, as used by [d-practice-cam](https://github.com/chibaron/d-practice-cam).
+
+##### FGM credits and license
+
+FGM (FpvGateMarker) was developed by chibaron and is released under the [MIT License](images/fgm/LICENSE), Copyright (c) 2026 chibaron. FPVTrackside's FGM detector is a port of its detector, and the two pictures above come from the same project: [github.com/chibaron/fpv-gate-marker](https://github.com/chibaron/fpv-gate-marker).
 
 #### ArUco timing systems: Primary and Split
 
@@ -413,11 +504,12 @@ Each setting below says which timing system's value is used: **own** (each timin
 
 Only used when the Primary's Marker Type is FGM. Like the detection settings, the Primary's values are used.
 
-- **FGM Min Size (%)** (default 4, reference) — the narrowest FGM accepted: the width of its black part as a percentage of the detection frame height. Lower reads the gate from further away, but lets smaller stripe patterns through.
-- **FGM Stripe Tolerance** (default 0.35, reference) — how far the stripe spacing may differ from the FGM pattern, in modules (stripe widths). Smaller rejects more false matches such as OSD characters, but small (distant) markers become harder to read.
 - **FGM Scan Line Step (px)** (default 4, reference) — FGM is looked for on every Nth pixel row of the detection frame. Smaller reads short (distant) markers better, but costs more CPU.
 - **FGM Min Scan Lines** (default 3, reference) — a post marker must be found on at least this many scan lines in a row. Higher rejects more false matches, but distant markers need to be taller in the frame.
-- **FGM Gate Center (%)** (default 33.3, reference) — the gate only comes into view when its centre (between the left and right posts) is within this middle part of the frame width. 100 turns this off.
+- **FGM Min Size (%)** (default 4, reference) — the narrowest FGM accepted: the width of its black part as a percentage of the detection frame height. Lower reads the gate from further away, but lets smaller stripe patterns through.
+- **FGM Stripe Tolerance** (default 0.35, reference) — how far the stripe spacing may differ from the FGM pattern, in modules (stripe widths). Smaller rejects more false matches such as OSD characters, but small (distant) markers become harder to read.
+- **FGM Left/Right Size Ratio** (default 1.5, reference) — how many times wider one post may look than the other (1 or more). Seen at an angle, the nearer post is larger: raise this when Show Marker Box draws the yellow and green posts but no blue gate. Too high also times gates that are not flown through.
+- **FGM Gate Center (%)** (default 33.33, reference) — the gate only comes into view when its centre (between the left and right posts) is within this middle part of the frame width. 100 turns this off.
 
 ##### Lap Validation
 
